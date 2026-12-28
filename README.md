@@ -433,7 +433,7 @@ Requieren `npm run migrate` (030 añade `restaurants.category_order`; 031 añade
 - **Orden de la carta** (`/admin/menu-order`, desde «Ordenar carta»): el administrador sube o baja categorías y artículos. Se guarda en MariaDB y vale para la web, la app y los pedidos telefónicos. Las categorías que no se han movido van al final, por orden alfabético.
 - **Cambiar el nombre de una categoría**: en la misma pantalla. Cambia en todos sus artículos y en las promociones que la usan. Si el nombre ya existe, pregunta antes de unir las dos.
 - **Cocina** (`/admin/kitchen`): pensada para una tablet. Muestra qué preparar y para cuándo, sin teléfono, dirección ni precios, y se actualiza sola. Los pedidos con pago online pendiente no aparecen. La pantalla se mantiene encendida solo si el sitio usa HTTPS.
-- **Cocina en la app**: el administrador la abre en «Cocina» (`GET /api/admin/kitchen`). Usa `expo-keep-awake` para que la tablet no se apague, así que ejecuta `npm install` en `react-native` antes de compilar.
+- **Cocina en la app**: el administrador la abre en «Cocina» (`GET /api/admin/kitchen`). En todo el modo restaurante, con la sesión iniciada, `expo-keep-awake` evita que la pantalla se apague y se pierdan los avisos sonoros. Para ello ejecuta `npm install` en `react-native` antes de compilar.
 - **Correo de confirmación**: se envía una vez por pedido, al crearlo o, si se paga online, cuando el banco confirma el cobro. Necesita las variables `EMAIL_*` en `.env`; sin `EMAIL_HOST` no se envía nada. Si falla, el pedido sigue adelante y queda anotado en su historial. Los pedidos telefónicos no lo envían.
 
 ## Google Pay y Apple Pay con Redsys
@@ -466,6 +466,11 @@ Para una build final:
             npx eas-cli@latest build --platform ios --profile production    
 Para subirla a App Store Connect:
             npx eas-cli@latest submit --platform ios     => aparecera en App Store Connect
+
+    ==> O claudio dice que hagas esto:
+            Remove-Item Env:APP_VARIANT -ErrorAction SilentlyContinue
+            Remove-Item Env:GOOGLE_IOS_CLIENT_ID -ErrorAction SilentlyContinue
+            npx eas-cli@latest build --platform ios --profile production --auto-submit
 
 
 

@@ -1,26 +1,12 @@
 import { t } from "../i18n/index";
 import { useTheme } from "../shared/theme";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Card, useStyles } from "../shared/ui";
 import { Grid, GRID_GAP } from "../shared/layout";
 import { NextStep } from "./Orders";
 import { orderPath, write } from "./api";
 import useAdminData from "./useAdminData";
-
-// The tablet stays on while this screen is open. Missing native support must not close the kitchen.
-function useScreenOn() {
-  useEffect(() => {
-    let keepAwake;
-    try {
-      keepAwake = require("expo-keep-awake");
-      keepAwake.activateKeepAwakeAsync("kitchen").catch(() => {});
-    } catch {}
-    return () => {
-      try { keepAwake?.deactivateKeepAwake("kitchen")?.catch?.(() => {}); } catch {}
-    };
-  }, []);
-}
 
 function waitText({ minutes, waited }) {
   if (minutes === null) return t("Hace {{v0}} min", { v0: waited });
@@ -65,7 +51,6 @@ export default function Kitchen({ openOrder }) {
   const s = useStyles();
   const { data, error, loading, refresh } = useAdminData("/kitchen", 10000);
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
-  useScreenOn();
   async function advance(id, path, body, method) {
     if (busy) return;
     setBusy(true);

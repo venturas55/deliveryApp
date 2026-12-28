@@ -474,7 +474,7 @@ router.get("/admin/payments", async (req, res) => {
   res.render("admin/payments", {
     title: "Pagos",
     paymentsActive: true,
-    gateways: (await admin.adminPaymentGateways(req)).map((gateway) => ({
+    gateways: (await admin.adminPaymentGateways(req)).sort((a, b) => Number(b.active) - Number(a.active)).map((gateway) => ({
       ...gateway,
       notificationUrl: origin ? `${origin}/payment/${gateway.gateway}/notification` : null,
     })),

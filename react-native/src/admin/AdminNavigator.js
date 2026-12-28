@@ -42,6 +42,7 @@ import Kitchen from "./Kitchen";
 import useAdminData from "./useAdminData";
 import { ContentPane, RAIL_WIDTH, SIDEBAR_WIDTH, TABLET_WIDTH, layoutScale, useAvailableWidth } from "../shared/layout";
 import useOrderSound from "./useOrderSound";
+import useScreenOn from "./useScreenOn";
 
 const RAIL_MAX_SCALE = 1.3;
 const destinations = [
@@ -239,6 +240,7 @@ export default function AdminNavigator({ onClient, adminOnly = false }) {
     [error, setError] = useState(""),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState("");
+  useScreenOn(authenticated);
   const { data: restaurant } = useAdminData(authenticated ? "/restaurant" : null, 30000);
   const restaurantName = restaurant?.name || restaurant?.legal_name || t("Restaurante");
   const logoUri = productImageUrl(restaurant?.logo_url);
