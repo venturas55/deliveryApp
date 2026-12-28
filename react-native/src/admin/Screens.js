@@ -19,7 +19,7 @@ import { Button, Card, Field, money, useStyles } from "../shared/ui";
 import { OrderCard } from "./Orders";
 import useAdminData from "./useAdminData";
 import { adminApi, write } from "./api";
-import { ContentPane, Grid, GRID_GAP, useContentLayout } from "../shared/layout";
+import { ContentPane, Grid, GRID_GAP, layoutScale, useContentLayout } from "../shared/layout";
 import { productImageUrl } from "../config";
 import ProductOptions, { ALLERGENS, Choice, lineDetails, priceText } from "../shared/ProductOptions";
 import { cartTotal, changeCart, pricedCart, quantityOf } from "../shared/product-lines";
@@ -1034,7 +1034,7 @@ export function CreateOrder({ openOrder }) {
   const { width: contentWidth } = useContentLayout();
   const { fontScale } = useWindowDimensions();
   // Room to keep the order visible while choosing products.
-  const split = contentWidth >= 720 * Math.max(1, fontScale);
+  const split = contentWidth >= 720 * layoutScale(fontScale);
   const scrollRef = useRef(null),
     categoryOffsets = useRef({});
   const categories = [

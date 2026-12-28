@@ -1,5 +1,6 @@
 export default {
   "Sobre la app": "About the app",
+  "Pantalla: {{v0}} × {{v1}} · Texto: {{v2}} %": "Screen: {{v0}} × {{v1}} · Text: {{v2}}%",
   "Versión: {{v0}}": "Version: {{v0}}",
   "No disponible": "Unavailable",
   "Contactar al desarrollador": "Contact the developer",

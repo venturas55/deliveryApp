@@ -25,7 +25,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   api,
   logoutSession,
@@ -37,7 +37,7 @@ import {
 import { productImageUrl, RESTAURANT_ID } from "./src/config";
 import ProductOptions, { allergenText, lineDetails, priceText } from "./src/shared/ProductOptions";
 import { cartTotal, changeCart, optionsOf, pricedCart, quantityOf } from "./src/shared/product-lines";
-import { CONTENT_MAX_WIDTH, ContentPane, Grid, useContentLayout } from "./src/shared/layout";
+import { CONTENT_MAX_WIDTH, ContentPane, Grid, TABLET_WIDTH, layoutScale, useAvailableWidth, useContentLayout } from "./src/shared/layout";
 import Constants from "expo-constants";
 import OrdersPanel from "./src/OrdersPanel";
 import CustomerAccount from "./src/CustomerAccount";
@@ -129,12 +129,11 @@ function ProductCard({ product, quantity, onPress }) {
 function ClientNavigator({ onAdminAccess }) {
   const { color } = useTheme();
   const styles = useThemedStyles(baseStyles);
-  const { width, fontScale } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const availableWidth = (width - insets.left - insets.right) / Math.max(1, fontScale);
-  const tablet = availableWidth >= 600;
+  const { fontScale } = useWindowDimensions();
+  const [availableWidth, measureWidth] = useAvailableWidth();
+  const tablet = availableWidth >= TABLET_WIDTH;
   // Room for two panes: menu and order, or order and checkout.
-  const wide = availableWidth >= 900;
+  const wide = availableWidth >= 900 * layoutScale(fontScale);
   const [token, setToken] = useState(null),
     [profile, setProfile] = useState(null),
     [screen, setScreen] = useState("menu"),
@@ -634,7 +633,7 @@ function ClientNavigator({ onAdminAccess }) {
       : 640;
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
+      <View style={styles.header} onLayout={measureWidth}>
         {/* Logo, nombre del restaurante y botón de tema */}
         <View
           style={{

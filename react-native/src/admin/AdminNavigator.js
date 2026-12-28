@@ -15,10 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import {
   api,
@@ -43,9 +40,10 @@ import {
 } from "./Screens";
 import Kitchen from "./Kitchen";
 import useAdminData from "./useAdminData";
-import { ContentPane, RAIL_WIDTH, SIDEBAR_WIDTH } from "../shared/layout";
+import { ContentPane, RAIL_WIDTH, SIDEBAR_WIDTH, TABLET_WIDTH, layoutScale, useAvailableWidth } from "../shared/layout";
 import useOrderSound from "./useOrderSound";
 
+const RAIL_MAX_SCALE = 1.3;
 const destinations = [
   ["dashboard", "Resumen", "home-outline"],
   ["orders", "Pedidos", "receipt-outline"],
@@ -77,7 +75,7 @@ function AdminHeader({ restaurantName, logoUri, title, soundEnabled, toggleSound
   const s = useStyles();
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
-  const compact = width < 480 * Math.max(1, fontScale);
+  const compact = width < 480 * layoutScale(fontScale);
   return (
     <View
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -143,7 +141,7 @@ function Navigation({ current, navigate, sidebar, rail }) {
               ]}
             >
               <Ionicons name={icon} size={24} color={tint} />
-              <Text style={{ fontSize: 12, textAlign: "center", color: tint, fontWeight: active ? "700" : "400" }}>{t(label)}</Text>
+              <Text maxFontSizeMultiplier={RAIL_MAX_SCALE} style={{ fontSize: 12, textAlign: "center", color: tint, fontWeight: active ? "700" : "400" }}>{t(label)}</Text>
             </Pressable>
           );
         })}
@@ -230,13 +228,11 @@ function OrderNotice({ navigate, soundEnabled, inKitchen }) {
 export default function AdminNavigator({ onClient, adminOnly = false }) {
   const { color } = useTheme();
   const s = useStyles();
-  const { width, fontScale } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const textScale = Math.max(1, fontScale);
-  const availableWidth = (width - insets.left - insets.right) / textScale;
-  const sidebar = availableWidth >= 900;
+  const { fontScale } = useWindowDimensions();
+  const [availableWidth, measureWidth] = useAvailableWidth();
+  const sidebar = availableWidth >= 900 * layoutScale(fontScale);
   // Portrait tablets: an icon rail leaves room for two columns of cards.
-  const rail = !sidebar && availableWidth >= 600;
+  const rail = !sidebar && availableWidth >= TABLET_WIDTH;
   const [authenticated, setAuthenticated] = useState(false),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
@@ -395,12 +391,12 @@ export default function AdminNavigator({ onClient, adminOnly = false }) {
   };
   return (
     <SafeAreaView style={s.safe}>
-      <View style={{ flex: 1, flexDirection: "row" }}>
+      <View style={{ flex: 1, flexDirection: "row" }} onLayout={measureWidth}>
         {(sidebar || rail) && (
           <View
             key="sidebar"
             style={{
-              width: sidebar ? SIDEBAR_WIDTH : RAIL_WIDTH * textScale,
+              width: sidebar ? SIDEBAR_WIDTH : Math.round(RAIL_WIDTH * Math.min(layoutScale(fontScale), RAIL_MAX_SCALE)),
               backgroundColor: color("#efe7db", "backgroundColor"),
               borderRightWidth: 1,
               borderRightColor: color("#e6ded3", "borderRightColor"),
