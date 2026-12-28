@@ -6,6 +6,7 @@ import {ActivityIndicator, AppState, Linking, Modal, SafeAreaView, ScrollView,
   StyleSheet, Text, TouchableOpacity, View} from "react-native";
 import Constants from "expo-constants";
 import {api} from "./api";
+import {Grid} from "./shared/layout";
 
 const finished = order => ["delivered", "cancelled"].includes(order.status);
 const money = formatMoney;
@@ -100,16 +101,16 @@ const OrdersPanel = forwardRef(function OrdersPanel({token}, ref) {
     </View>
     <Action title={t("Actualizar pedidos")} onPress={refresh} secondary />
     {!selected && !!error && <Text accessibilityRole="alert" style={s.error}>{t(error)}</Text>}
-    {loading ? <ActivityIndicator style={{margin:24}} color={color("#9d3d24", "color")}/> : visible.length ? visible.map(order=>
+    {loading ? <ActivityIndicator style={{margin:24}} color={color("#9d3d24", "color")}/> : visible.length ? <View style={s.list}><Grid maxColumns={2}>{visible.map(order=>
       <TouchableOpacity key={String(order.id)} accessibilityRole="button"
-        accessibilityLabel={t("Ver pedido {{v0}}", { v0: t(order.id) })} onPress={()=>open(order)} style={s.card}>
+        accessibilityLabel={t("Ver pedido {{v0}}", { v0: t(order.id) })} onPress={()=>open(order)} style={[s.card,s.listCard]}>
         <View style={s.line}><Text style={s.title}>{t("Pedido #{{v0}}", { v0: t(order.id) })}</Text><Text style={s.title}>{t(money(order.total_cents))}</Text></View>
         <Text style={s.muted}>{t(date(order.created_at))}</Text>
         <Text style={s.muted}>{t("Hora solicitada: {{v0}}", {v0: order.scheduled_for ? order.scheduleLabel : t("Lo antes posible")})}</Text>
         <View style={s.line}><Text style={s.badge}>{t(statuses[order.status] || order.status)}</Text>
           <Text style={order.payment_status==="paid"?s.paid:s.pending}>{t(payments[order.payment_status] || "Pendiente de pago")}</Text></View>
         <Text style={s.muted}>{t("{{v0}} · Ver detalle ›", { v0: t(order.delivery_method==="pickup"?"Recogida en local":"A domicilio") })}</Text>
-      </TouchableOpacity>) : <View style={s.card}><Text style={s.title}>{t(tab==="active"?"Sin pedidos en curso":"Tu historial está vacío")}</Text>
+      </TouchableOpacity>)}</Grid></View> : <View style={s.card}><Text style={s.title}>{t(tab==="active"?"Sin pedidos en curso":"Tu historial está vacío")}</Text>
         <Text style={s.muted}>{t(tab==="active"?"Tus próximos pedidos aparecerán aquí.":"Los pedidos entregados y cancelados aparecerán aquí.")}</Text></View>}
     <Modal visible={selected!==null} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
       <SafeAreaView style={s.modal}>
@@ -161,6 +162,7 @@ const OrdersPanel = forwardRef(function OrdersPanel({token}, ref) {
 export default OrdersPanel;
 
 const baseStyles = StyleSheet.create({
+  list:{marginTop:14},listCard:{marginTop:0,flexGrow:1},
   progress:{flexDirection:"row",gap:4},progressStep:{flex:1,gap:6},
   progressBar:{height:6,borderRadius:3,backgroundColor:"#e4ded3"},progressBarOn:{backgroundColor:"#9d3d24"},
   progressText:{fontSize:12,textAlign:"center",color:"#777067"},progressTextOn:{fontWeight:"700",color:"#332820"},
@@ -171,6 +173,6 @@ const baseStyles = StyleSheet.create({
   line:{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",marginTop:10},item:{flex:1,color:"#392d27"},
   badge:{color:"#9d3d24",fontWeight:"700",paddingVertical:6},paid:{color:"#274f2d",fontWeight:"600"},pending:{color:"#872419",fontWeight:"600"},
   action:{backgroundColor:"#9d3d24",padding:14,borderRadius:12,alignItems:"center",marginTop:12},secondary:{backgroundColor:"#e9e3d9"},actionText:{color:"#fff",fontWeight:"700"},
-  modal:{flex:1,backgroundColor:"#f7f4ee"},modalHeader:{padding:20,flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:12},
-  content:{paddingHorizontal:20,paddingBottom:32},total:{borderTopWidth:1,borderTopColor:"#e4ded3",paddingTop:14},error:{color:"#872419",backgroundColor:"#fbe5de",padding:14,borderRadius:12,marginTop:12},
+  modal:{flex:1,backgroundColor:"#f7f4ee"},modalHeader:{width:"100%",maxWidth:640,alignSelf:"center",padding:20,flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:12},
+  content:{width:"100%",maxWidth:640,alignSelf:"center",paddingHorizontal:20,paddingBottom:32},total:{borderTopWidth:1,borderTopColor:"#e4ded3",paddingTop:14},error:{color:"#872419",backgroundColor:"#fbe5de",padding:14,borderRadius:12,marginTop:12},
 });

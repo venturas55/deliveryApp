@@ -23,8 +23,9 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   api,
   logoutSession,
@@ -36,6 +37,7 @@ import {
 import { productImageUrl, RESTAURANT_ID } from "./src/config";
 import ProductOptions, { allergenText, lineDetails, priceText } from "./src/shared/ProductOptions";
 import { cartTotal, changeCart, optionsOf, pricedCart, quantityOf } from "./src/shared/product-lines";
+import { CONTENT_MAX_WIDTH, ContentPane, Grid, useContentLayout } from "./src/shared/layout";
 import Constants from "expo-constants";
 import OrdersPanel from "./src/OrdersPanel";
 import CustomerAccount from "./src/CustomerAccount";
@@ -49,6 +51,7 @@ import {
 } from "react-native-nitro-google-signin";
 
 const money = formatMoney;
+const PRODUCT_MIN_WIDTH = 270;
 const Button = ({ title, onPress, secondary = false, disabled = false }) => {
   const styles = useThemedStyles(baseStyles);
   return (
@@ -88,9 +91,50 @@ const Field = ({
   );
 };
 
+// With several columns the button goes below the text, so narrow cards stay readable.
+function ProductCard({ product, quantity, onPress }) {
+  const styles = useThemedStyles(baseStyles);
+  const tile = useContentLayout(PRODUCT_MIN_WIDTH).columns > 1;
+  const image = productImageUrl(product.image_url);
+  return (
+    <View style={styles.card}>
+      {image && (
+        <Image
+          source={{ uri: image }}
+          style={styles.productImage}
+          resizeMode="cover"
+          accessibilityLabel={product.image_description || product.name}
+        />
+      )}
+      <View style={tile ? styles.productTile : styles.productRow}>
+        <View style={tile ? undefined : { flex: 1 }}>
+          <Text style={styles.product}>{product.name}</Text>
+          <Text style={styles.muted}>{product.description || product.category}</Text>
+          {!!optionsOf(product).allergens && <Text style={styles.muted}>{allergenText(product)}</Text>}
+          <Text style={styles.price}>{priceText(product)}</Text>
+        </View>
+        <Button
+          title={
+            product.hasOptions
+              ? t(quantity ? "Elegir ({{v0}})" : "Elegir", { v0: quantity })
+              : t(quantity ? `Añadir + ${quantity}` : "Añadir")
+          }
+          onPress={onPress}
+        />
+      </View>
+    </View>
+  );
+}
+
 function ClientNavigator({ onAdminAccess }) {
   const { color } = useTheme();
   const styles = useThemedStyles(baseStyles);
+  const { width, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const availableWidth = (width - insets.left - insets.right) / Math.max(1, fontScale);
+  const tablet = availableWidth >= 600;
+  // Room for two panes: menu and order, or order and checkout.
+  const wide = availableWidth >= 900;
   const [token, setToken] = useState(null),
     [profile, setProfile] = useState(null),
     [screen, setScreen] = useState("menu"),
@@ -546,11 +590,48 @@ function ClientNavigator({ onAdminAccess }) {
             setScreen(key);
             if (key === "orders") refreshOrders();
           }}
-          style={[styles.navItem, screen === key && styles.navActive]}
+          style={[styles.navItem, tablet && styles.navItemTablet, screen === key && styles.navActive]}
         >{t(label)}</Text>
       ))}
     </View>
   );
+  const cartList = (
+    <>
+      <Text style={styles.title}>{t("Tu pedido")}</Text>
+      {!quantities && (
+        <Text style={styles.muted}>{t("Aún no has añadido pizzas.")}</Text>
+      )}
+      {cartLines.length < cart.length && (
+        <Text style={styles.muted}>{t("Hemos quitado de tu pedido artículos que ya no están disponibles o han cambiado.")}</Text>
+      )}
+      {cartLines.map((item) => (
+        <View style={styles.cartRow} key={item.key}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.product}>{item.product.name}</Text>
+            {!!lineDetails(item) && <Text style={styles.muted}>{lineDetails(item)}</Text>}
+          </View>
+          <View style={styles.stepper}>
+            <Text
+              onPress={() => addToCart(item.line, -1)}
+              style={styles.step}
+            >{t("-")}</Text>
+            <Text style={styles.cartText}>{item.quantity}</Text>
+            <Text
+              onPress={() => addToCart(item.line)}
+              style={styles.step}
+            >{t("+")}</Text>
+          </View>
+          <Text style={styles.cartText}>{money(item.totalCents)}</Text>
+        </View>
+      ))}
+      <Text style={styles.total}>{t("Subtotal {{v0}}", { v0: t(money(total)) })}</Text>
+    </>
+  );
+  const splitCart = wide && quantities > 0;
+  const contentWidth =
+    screen === "menu" || screen === "orders" || (screen === "cart" && splitCart)
+      ? CONTENT_MAX_WIDTH
+      : 640;
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
@@ -625,10 +706,12 @@ function ClientNavigator({ onAdminAccess }) {
           </ScrollView>
         </View>
       )}
+      <View style={{ flex: 1, flexDirection: "row" }}>
+      <ContentPane>
       <ScrollView
         ref={menuScroll}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { maxWidth: contentWidth }]}
         onScroll={screen === "menu" ? updateActiveCategory : undefined}
         scrollEventThrottle={100}
         alwaysBounceVertical
@@ -662,36 +745,20 @@ function ClientNavigator({ onAdminAccess }) {
                 }}
               >
                 <Text style={styles.categoryHeading}>{name === "Otros" ? t("Otros") : name}</Text>
-                {products.map((p) => (
-                  <View style={styles.card} key={String(p.id)}>
-                    {productImageUrl(p.image_url) && (
-                      <Image
-                        source={{ uri: productImageUrl(p.image_url) }}
-                        style={styles.productImage}
-                        resizeMode="cover"
-                        accessibilityLabel={p.image_description || p.name}
-                      />
-                    )}
-                    <View style={styles.productRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.product}>{p.name}</Text>
-                        <Text style={styles.muted}>{p.description || p.category}</Text>
-                        {!!optionsOf(p).allergens && <Text style={styles.muted}>{allergenText(p)}</Text>}
-                        <Text style={styles.price}>{priceText(p)}</Text>
-                      </View>
-                      <Button
-                        title={
-                          p.hasOptions
-                            ? t(quantityOf(cart, p.id) ? "Elegir ({{v0}})" : "Elegir", { v0: quantityOf(cart, p.id) })
-                            : t(quantityOf(cart, p.id) ? `Añadir + ${quantityOf(cart, p.id)}` : "Añadir")
-                        }
+                <View style={styles.products}>
+                  <Grid minWidth={PRODUCT_MIN_WIDTH}>
+                    {products.map((p) => (
+                      <ProductCard
+                        key={String(p.id)}
+                        product={p}
+                        quantity={quantityOf(cart, p.id)}
                         onPress={() =>
                           p.hasOptions ? setChoosing(p) : addToCart({ product_id: Number(p.id) })
                         }
                       />
-                    </View>
-                  </View>
-                ))}
+                    ))}
+                  </Grid>
+                </View>
               </View>
             ))}
           </>
@@ -748,35 +815,9 @@ function ClientNavigator({ onAdminAccess }) {
           </>
         )}
         {screen === "cart" && (
-          <>
-            <Text style={styles.title}>{t("Tu pedido")}</Text>
-            {!quantities && (
-              <Text style={styles.muted}>{t("Aún no has añadido pizzas.")}</Text>
-            )}
-            {cartLines.length < cart.length && (
-              <Text style={styles.muted}>{t("Hemos quitado de tu pedido artículos que ya no están disponibles o han cambiado.")}</Text>
-            )}
-            {cartLines.map((item) => (
-                <View style={styles.cartRow} key={item.key}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.product}>{item.product.name}</Text>
-                    {!!lineDetails(item) && <Text style={styles.muted}>{lineDetails(item)}</Text>}
-                  </View>
-                  <View style={styles.stepper}>
-                    <Text
-                      onPress={() => addToCart(item.line, -1)}
-                      style={styles.step}
-                    >{t("-")}</Text>
-                    <Text>{item.quantity}</Text>
-                    <Text
-                      onPress={() => addToCart(item.line)}
-                      style={styles.step}
-                    >{t("+")}</Text>
-                  </View>
-                  <Text>{money(item.totalCents)}</Text>
-                </View>
-              ))}
-            <Text style={styles.total}>{t("Subtotal {{v0}}", { v0: t(money(total)) })}</Text>
+          <View style={splitCart && styles.split}>
+            <View style={splitCart && styles.splitPane}>
+            {cartList}
             {!!quantities && (
               <>
                 {!pickup && (
@@ -819,6 +860,8 @@ function ClientNavigator({ onAdminAccess }) {
                 {!!promoError && <Text accessibilityLiveRegion="polite" style={[styles.error, { marginTop: 12, marginBottom: 0 }]}>{t(promoError)}</Text>}
               </>
             )}
+            </View>
+            <View style={splitCart && styles.splitPane}>
             {!!quantities && !token && (
               <>
                 <Button title={t("Acceder y continuar")} onPress={() => setScreen("auth")} />
@@ -891,7 +934,8 @@ function ClientNavigator({ onAdminAccess }) {
                 />
               </>
             )}
-          </>
+            </View>
+          </View>
         )}
         {screen === "orders" && <OrdersPanel ref={ordersPanel} token={token} />}
         {screen === "order" && (
@@ -911,6 +955,24 @@ function ClientNavigator({ onAdminAccess }) {
           <CustomerAccount profile={profile} token={token} onUpdated={refreshProfile} onLogout={logout} />
         )}
       </ScrollView>
+      </ContentPane>
+      {screen === "menu" && wide && (
+        <View style={styles.cartPane}>
+          <ScrollView contentContainerStyle={styles.cartPaneContent}>{cartList}</ScrollView>
+          {quantities > 0 && (
+            <View style={styles.cartPaneAction}>
+              <Button
+                title={t("Ver pedido")}
+                onPress={() => {
+                  setError("");
+                  setScreen("cart");
+                }}
+              />
+            </View>
+          )}
+        </View>
+      )}
+      </View>
       <CustomerNotices
         token={token}
         onOpen={() => {
@@ -929,7 +991,7 @@ function ClientNavigator({ onAdminAccess }) {
           }}
         />
       )}
-      {screen === "menu" && quantities > 0 && (
+      {screen === "menu" && !wide && quantities > 0 && (
         <TouchableOpacity
           accessibilityRole="button"
           onPress={() => {
@@ -1029,6 +1091,7 @@ const baseStyles = StyleSheet.create({
     backgroundColor: "#fff",
   },
   navItem: { paddingVertical: 13, color: "#716a61", fontWeight: "600" },
+  navItemTablet: { fontSize: 17, paddingVertical: 16, paddingHorizontal: 20 },
   navActive: { color: "#9d3d24" },
   categoryBar: {
     backgroundColor: "#f7f4ee",
@@ -1050,7 +1113,18 @@ const baseStyles = StyleSheet.create({
   },
   categoryChipText: { color: "#51483f", fontSize: 14, fontWeight: "600" },
   categoryChipTextActive: { color: "#fff" },
-  content: { padding: 18, paddingBottom: 40 },
+  content: { padding: 18, paddingBottom: 40, width: "100%", alignSelf: "center" },
+  split: { flexDirection: "row", alignItems: "flex-start", gap: 32 },
+  splitPane: { flex: 1, minWidth: 0 },
+  cartPane: {
+    width: 340,
+    backgroundColor: "#fff",
+    borderLeftWidth: 1,
+    borderColor: "#e4ded3",
+  },
+  cartPaneContent: { padding: 18 },
+  cartPaneAction: { paddingHorizontal: 18, paddingBottom: 18 },
+  cartText: { color: "#332820" },
   title: {
     fontSize: 24,
     fontWeight: "800",
@@ -1068,9 +1142,10 @@ const baseStyles = StyleSheet.create({
     backgroundColor: "#fff",
     borderRadius: 14,
     padding: 14,
-    marginBottom: 12,
+    flexGrow: 1,
     gap: 12,
   },
+  products: { marginBottom: 12 },
   productImage: {
     width: "100%",
     height: 180,
@@ -1078,6 +1153,7 @@ const baseStyles = StyleSheet.create({
     backgroundColor: "#eee8df",
   },
   productRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  productTile: { flexGrow: 1, justifyContent: "space-between" },
   product: { fontSize: 16, fontWeight: "700", color: "#332820" },
   muted: { color: "#777067", marginTop: 5, lineHeight: 20 },
   price: { color: "#9d3d24", fontWeight: "700", marginTop: 8 },

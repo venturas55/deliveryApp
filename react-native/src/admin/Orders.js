@@ -93,6 +93,7 @@ export function NextStep({ order, busy, action }) {
 
 function OpeningStatus() {
   const s = useStyles();
+  const inline = useContentLayout().columns > 1;
   const { data, refresh } = useAdminData("/opening", 60000);
   const [choosing, setChoosing] = useState(false), [problem, setProblem] = useState("");
   if (!data) return null;
@@ -107,7 +108,7 @@ function OpeningStatus() {
     await refresh();
   };
   return (
-    <View style={{ gap: 8, paddingHorizontal: 18, marginBottom: 8 }}>
+    <View style={[{ gap: 8, paddingHorizontal: 18, marginBottom: 8 }, inline && s.row]}>
       <Text style={data.open ? s.muted : s.error}>{data.open ? t("Aceptando pedidos") : data.next
         ? t("{{v0}}. Volvemos {{v1}}", { v0: t(data.paused ? "Pedidos en pausa" : "Cerrado ahora"), v1: t(data.next) })
         : t(data.paused ? "Pedidos en pausa" : "Cerrado ahora")}</Text>
@@ -170,7 +171,7 @@ export function OrderCard({ order, onPress, showItems }) {
 export function Orders({ openOrder, initialStatus = "new" }) {
   const { color } = useTheme();
   const s = useStyles();
-  const { columns, itemWidth } = useContentLayout(320, 2);
+  const { columns, itemWidth } = useContentLayout();
   const [status, setStatus] = useState(initialStatus),
     [before, setBefore] = useState(""),
     [delivery, setDelivery] = useState("all"),
@@ -340,7 +341,7 @@ export function OrderDetail({ id }) {
       {problem || error ? (
         <Text accessibilityRole="alert" style={s.error}>{t(problem || error)}</Text>
       ) : null}
-      <Grid minWidth={360} maxColumns={2}>
+      <Grid minWidth={320} maxColumns={2}>
         <View style={{ gap: GRID_GAP }}>
           <Card>
             <Text style={s.heading}>{t("Artículos")}</Text>

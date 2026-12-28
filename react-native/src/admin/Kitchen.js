@@ -98,7 +98,7 @@ export default function Kitchen({ openOrder }) {
           </View>
         )}
         {!!data && (
-          <Grid minWidth={230} maxColumns={3}>
+          <Grid minWidth={210}>
             {data.columns.map(({ key, title, orders }) => (
               <View key={key} style={{ gap: GRID_GAP }}>
                 <Text accessibilityRole="header" style={s.heading}>{t("{{v0}} · {{v1}}", { v0: t(title), v1: orders.length })}</Text>

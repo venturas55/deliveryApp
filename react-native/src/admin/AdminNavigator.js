@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Image,
   Platform,
+  Pressable,
   ScrollView,
   Text,
   Vibration,
@@ -18,6 +19,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
 import {
   api,
   getSessionRole,
@@ -41,18 +43,18 @@ import {
 } from "./Screens";
 import Kitchen from "./Kitchen";
 import useAdminData from "./useAdminData";
-import { ContentPane, SIDEBAR_WIDTH } from "../shared/layout";
+import { ContentPane, RAIL_WIDTH, SIDEBAR_WIDTH } from "../shared/layout";
 import useOrderSound from "./useOrderSound";
 
 const destinations = [
-  ["dashboard", "Resumen"],
-  ["orders", "Pedidos"],
-  ["kitchen", "Cocina"],
-  ["create", "Nuevo pedido"],
-  ["customers", "Clientes"],
-  ["products", "Artículos"],
-  ["stats", "Estadísticas"],
-  ["settings", "Ajustes"],
+  ["dashboard", "Resumen", "home-outline"],
+  ["orders", "Pedidos", "receipt-outline"],
+  ["kitchen", "Cocina", "flame-outline"],
+  ["create", "Nuevo pedido", "add-circle-outline"],
+  ["customers", "Clientes", "people-outline"],
+  ["products", "Artículos", "pizza-outline"],
+  ["stats", "Estadísticas", "stats-chart-outline"],
+  ["settings", "Ajustes", "settings-outline"],
 ];
 
 function RestaurantLogo({ uri, compact }) {
@@ -75,7 +77,7 @@ function AdminHeader({ restaurantName, logoUri, title, soundEnabled, toggleSound
   const s = useStyles();
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
-  const compact = width < 720 * Math.max(1, fontScale);
+  const compact = width < 480 * Math.max(1, fontScale);
   return (
     <View
       onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
@@ -110,22 +112,48 @@ function AdminHeader({ restaurantName, logoUri, title, soundEnabled, toggleSound
             textAlign: compact ? "left" : "center",
           }]}>{t(title)}</Text>
         </View>
-        <RestaurantLogo uri={logoUri} compact={compact} />
+        <RestaurantLogo uri={logoUri} compact={width < 720} />
       </View>
     </View>
   );
 }
 
-function Navigation({ current, navigate, sidebar }) {
+function Navigation({ current, navigate, sidebar, rail }) {
+  const { color } = useTheme();
+  const s = useStyles();
   const selected = (name) =>
     current.name === name ||
     (name === "orders" && current.name === "order") ||
     (name === "customers" && current.name === "customer");
+  if (rail)
+    return (
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 6, gap: 4 }}>
+        {destinations.map(([name, label, icon]) => {
+          const active = selected(name);
+          const tint = active ? "#ffffff" : color("#392d27", "color");
+          return (
+            <Pressable
+              key={name}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => navigate(name)}
+              style={[
+                { minHeight: 64, borderRadius: 14, padding: 4, gap: 4, alignItems: "center", justifyContent: "center" },
+                active && s.chipActive,
+              ]}
+            >
+              <Ionicons name={icon} size={24} color={tint} />
+              <Text style={{ fontSize: 12, textAlign: "center", color: tint, fontWeight: active ? "700" : "400" }}>{t(label)}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    );
   return (
     <ScrollView
       horizontal={!sidebar}
       showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ padding: 12, gap: 8 }}
+      contentContainerStyle={{ padding: 12, gap: sidebar ? 0 : 8 }}
     >
       {destinations.map(([name, label]) => (
         <Button
@@ -204,8 +232,11 @@ export default function AdminNavigator({ onClient, adminOnly = false }) {
   const s = useStyles();
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const sidebar =
-    width - insets.left - insets.right >= 900 * Math.max(1, fontScale);
+  const textScale = Math.max(1, fontScale);
+  const availableWidth = (width - insets.left - insets.right) / textScale;
+  const sidebar = availableWidth >= 900;
+  // Portrait tablets: an icon rail leaves room for two columns of cards.
+  const rail = !sidebar && availableWidth >= 600;
   const [authenticated, setAuthenticated] = useState(false),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
@@ -365,21 +396,23 @@ export default function AdminNavigator({ onClient, adminOnly = false }) {
   return (
     <SafeAreaView style={s.safe}>
       <View style={{ flex: 1, flexDirection: "row" }}>
-        {sidebar && (
+        {(sidebar || rail) && (
           <View
             key="sidebar"
             style={{
-              width: SIDEBAR_WIDTH,
+              width: sidebar ? SIDEBAR_WIDTH : RAIL_WIDTH * textScale,
               backgroundColor: color("#efe7db", "backgroundColor"),
               borderRightWidth: 1,
               borderRightColor: color("#e6ded3", "borderRightColor"),
             }}
           >
-            <View style={{ padding: 18 }}>
-              <Text style={[s.heading, { textTransform: "uppercase" }]}>{restaurantName}</Text>
-              <Text style={s.muted}>{t("Restaurante")}</Text>
-            </View>
-            <Navigation current={current} navigate={navigate} sidebar />
+            {sidebar && (
+              <View style={{ padding: 18 }}>
+                <Text style={[s.heading, { textTransform: "uppercase" }]}>{restaurantName}</Text>
+                <Text style={s.muted}>{t("Restaurante")}</Text>
+              </View>
+            )}
+            <Navigation current={current} navigate={navigate} sidebar={sidebar} rail={rail} />
           </View>
         )}
         <ContentPane key="workspace">
@@ -417,7 +450,7 @@ export default function AdminNavigator({ onClient, adminOnly = false }) {
             {current.name === "settings" && <Settings logout={logout} />}
             {current.name === "create" && <CreateOrder openOrder={openOrder} />}
           </View>
-          {!sidebar && (
+          {!sidebar && !rail && (
             <View>
               <Navigation current={current} navigate={navigate} />
             </View>

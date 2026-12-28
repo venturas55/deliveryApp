@@ -13,12 +13,13 @@ import {
   Switch,
   Text,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Button, Card, Field, money, useStyles } from "../shared/ui";
 import { OrderCard } from "./Orders";
 import useAdminData from "./useAdminData";
 import { adminApi, write } from "./api";
-import { Grid, GRID_GAP, useContentLayout } from "../shared/layout";
+import { ContentPane, Grid, GRID_GAP, useContentLayout } from "../shared/layout";
 import { productImageUrl } from "../config";
 import ProductOptions, { ALLERGENS, Choice, lineDetails, priceText } from "../shared/ProductOptions";
 import { cartTotal, changeCart, pricedCart, quantityOf } from "../shared/product-lines";
@@ -101,7 +102,7 @@ export function Dashboard({ navigate }) {
               ["ready", "Listos"],
               ["out_for_delivery", "En reparto"],
             ].map(([status, label]) => (
-              <Card key={status} onPress={() => navigate("orders", { status })}>
+              <Card key={status} style={{ flexGrow: 1 }} onPress={() => navigate("orders", { status })}>
                 <View style={s.row}>
                   <Text style={s.text}>{t(label)}</Text>
                   <Text style={s.title}>{t(data.counts[status] || 0)}</Text>
@@ -109,6 +110,7 @@ export function Dashboard({ navigate }) {
               </Card>
             ))}
             <Card
+              style={{ flexGrow: 1 }}
               onPress={() =>
                 navigate("orders", { status: "delivery_requested" })
               }
@@ -287,7 +289,7 @@ export function Products() {
       ) : (
         <Grid>
           {(resource.data || []).map((product) => (
-            <Card key={product.id}>
+            <Card key={product.id} style={{ flexGrow: 1 }}>
               {productImageUrl(product.image_url) ? (
                 <Image
                   accessibilityLabel={`Foto de ${product.name}`}
@@ -1029,7 +1031,10 @@ export function CreateOrder({ openOrder }) {
   const products = (resource.data || []).filter((product) =>
     Number(product.active),
   );
-  const { columns, itemWidth } = useContentLayout(320, 2);
+  const { width: contentWidth } = useContentLayout();
+  const { fontScale } = useWindowDimensions();
+  // Room to keep the order visible while choosing products.
+  const split = contentWidth >= 720 * Math.max(1, fontScale);
   const scrollRef = useRef(null),
     categoryOffsets = useRef({});
   const categories = [
@@ -1082,7 +1087,57 @@ export function CreateOrder({ openOrder }) {
       setBusy(false);
     }
   }
+  const summary = (
+    <>
+      <Card>
+        <Text style={s.heading}>{t("Resumen del pedido")}</Text>
+        {lines.map((item) => (
+            <View key={item.key} style={s.row}>
+              <Text style={[s.text, { flex: 1 }]}>{t("{{v0}} × {{v1}} · {{v2}}", { v0: item.quantity, v1: [item.product.name, lineDetails(item)].filter(Boolean).join(", "), v2: money(item.totalCents) })}</Text>
+              <Button
+                secondary
+                size="sm"
+                title={t("−")}
+                accessibilityLabel={t("Quitar una unidad de {{v0}}", { v0: item.product.name })}
+                disabled={busy}
+                onPress={() => addToCart(item.line, -1)}
+              />
+            </View>
+          ))}
+        {!lines.length && (
+          <Text style={s.muted}>{t("Añade artículos para crear el pedido.")}</Text>
+        )}
+        {[
+          ["Recogida en local", pickup, setPickup],
+          ["Tarjeta al entregar", card, setCard],
+          ["Pedido en mostrador", counter, setCounter],
+        ].map(([label, value, set]) => (
+          <View key={label} style={s.row}>
+            <Text style={[s.text, { flex: 1 }]}>{t(label)}</Text>
+            <Switch
+              accessibilityLabel={t(label)}
+              value={value}
+              onValueChange={set}
+              disabled={busy}
+            />
+          </View>
+        ))}
+        <Text style={s.muted}>{t(pickup
+            ? "Recogida sin gastos de reparto."
+            : "Usa dirección guardada del cliente. El reparto se calcula al crear el pedido.")}</Text>
+        <Text style={s.heading}>{t("Total de artículos: {{v0}}", { v0: t(money(subtotal)) })}</Text>
+      </Card>
+      <Problem error={error} />
+      <Button
+        title={t(busy ? "Creando…" : "Crear pedido")}
+        disabled={busy || subtotal === 0}
+        onPress={submit}
+      />
+    </>
+  );
   return (
+    <View style={{ flex: 1, flexDirection: "row" }}>
+    <ContentPane>
     <Page
       resource={resource}
       scrollRef={scrollRef}
@@ -1132,15 +1187,9 @@ export function CreateOrder({ openOrder }) {
             }}
           >
             <Text style={s.heading}>{t(category)}</Text>
-            <View
-              style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP }}
-            >
+            <Grid minWidth={200}>
               {categoryProducts.map((product) => (
-                <View
-                  key={product.id}
-                  style={{ width: columns === 1 ? "100%" : itemWidth }}
-                >
-                  <Card>
+                  <Card key={product.id} style={{ flexGrow: 1 }}>
                     {productImageUrl(product.image_url) ? (
                       <Image
                         accessibilityLabel={`Foto de ${product.name}`}
@@ -1188,9 +1237,8 @@ export function CreateOrder({ openOrder }) {
                     </View>
                     )}
                   </Card>
-                </View>
               ))}
-            </View>
+            </Grid>
           </View>
         );
       })}
@@ -1204,50 +1252,14 @@ export function CreateOrder({ openOrder }) {
           }}
         />
       )}
-      <Card>
-        <Text style={s.heading}>{t("Resumen del pedido")}</Text>
-        {lines.map((item) => (
-            <View key={item.key} style={s.row}>
-              <Text style={[s.text, { flex: 1 }]}>{t("{{v0}} × {{v1}} · {{v2}}", { v0: item.quantity, v1: [item.product.name, lineDetails(item)].filter(Boolean).join(", "), v2: money(item.totalCents) })}</Text>
-              <Button
-                secondary
-                size="sm"
-                title={t("−")}
-                accessibilityLabel={t("Quitar una unidad de {{v0}}", { v0: item.product.name })}
-                disabled={busy}
-                onPress={() => addToCart(item.line, -1)}
-              />
-            </View>
-          ))}
-        {!lines.length && (
-          <Text style={s.muted}>{t("Añade artículos para crear el pedido.")}</Text>
-        )}
-        {[
-          ["Recogida en local", pickup, setPickup],
-          ["Tarjeta al entregar", card, setCard],
-          ["Pedido en mostrador", counter, setCounter],
-        ].map(([label, value, set]) => (
-          <View key={label} style={s.row}>
-            <Text style={[s.text, { flex: 1 }]}>{t(label)}</Text>
-            <Switch
-              accessibilityLabel={t(label)}
-              value={value}
-              onValueChange={set}
-              disabled={busy}
-            />
-          </View>
-        ))}
-        <Text style={s.muted}>{t(pickup
-            ? "Recogida sin gastos de reparto."
-            : "Usa dirección guardada del cliente. El reparto se calcula al crear el pedido.")}</Text>
-        <Text style={s.heading}>{t("Total de artículos: {{v0}}", { v0: t(money(subtotal)) })}</Text>
-      </Card>
-      <Problem error={error} />
-      <Button
-        title={t(busy ? "Creando…" : "Crear pedido")}
-        disabled={busy || subtotal === 0}
-        onPress={submit}
-      />
+      {!split && summary}
     </Page>
+    </ContentPane>
+    {split && (
+      <View style={{ width: 300, borderLeftWidth: 1, borderLeftColor: color("#e6ded3", "borderLeftColor") }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>{summary}</ScrollView>
+      </View>
+    )}
+    </View>
   );
 }

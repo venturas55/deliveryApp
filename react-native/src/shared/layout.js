@@ -5,6 +5,8 @@ export const CONTENT_MAX_WIDTH = 1120;
 export const CONTENT_PADDING = 18;
 export const GRID_GAP = 12;
 export const SIDEBAR_WIDTH = 200;
+export const RAIL_WIDTH = 88;
+export const CARD_MIN_WIDTH = 230;
 
 const ContentWidth = createContext(null);
 
@@ -16,21 +18,30 @@ export function ContentPane({ children, style }) {
   </View>;
 }
 
-export function columnsForWidth(width, minWidth = 320, maxColumns = 3, fontScale = 1) {
+export function columnsForWidth(width, minWidth = CARD_MIN_WIDTH, maxColumns = 3, fontScale = 1) {
   return Math.max(1, Math.min(maxColumns, Math.floor((width + GRID_GAP) / (minWidth * Math.max(1, fontScale) + GRID_GAP))));
 }
 
-export function useContentLayout(minWidth = 320, maxColumns = 3) {
+// Whole points: rounding up a fraction would push the last column to the next row.
+function gridLayout(width, minWidth, maxColumns, fontScale) {
+  const columns = columnsForWidth(width, minWidth, maxColumns, fontScale);
+  return { width, columns, itemWidth: Math.max(0, Math.floor((width - GRID_GAP * (columns - 1)) / columns)) };
+}
+
+export function useContentLayout(minWidth = CARD_MIN_WIDTH, maxColumns = 3) {
   const window = useWindowDimensions();
   const paneWidth = useContext(ContentWidth) ?? window.width;
   const width = Math.max(0, Math.min(paneWidth, CONTENT_MAX_WIDTH) - CONTENT_PADDING * 2);
-  const columns = columnsForWidth(width, minWidth, maxColumns, window.fontScale);
-  return { columns, itemWidth: Math.max(0, (width - GRID_GAP * (columns - 1)) / columns) };
+  return gridLayout(width, minWidth, maxColumns, window.fontScale);
 }
 
-export function Grid({ children, minWidth = 320, maxColumns = 3 }) {
-  const { columns, itemWidth } = useContentLayout(minWidth, maxColumns);
-  return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP }}>
+export function Grid({ children, minWidth = CARD_MIN_WIDTH, maxColumns = 3 }) {
+  const pane = useContentLayout(minWidth, maxColumns);
+  const { fontScale } = useWindowDimensions();
+  // Inside a card there is less room than in the pane.
+  const [measured, setMeasured] = useState(null);
+  const { columns, itemWidth } = measured === null ? pane : gridLayout(measured, minWidth, maxColumns, fontScale);
+  return <View onLayout={event => setMeasured(event.nativeEvent.layout.width)} style={{ flexDirection: "row", flexWrap: "wrap", gap: GRID_GAP }}>
     {React.Children.toArray(children).map(child => <View key={child.key} style={{ width: columns === 1 ? "100%" : itemWidth, minWidth: 0 }}>{child}</View>)}
   </View>;
 }
