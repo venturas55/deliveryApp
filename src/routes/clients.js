@@ -7,6 +7,7 @@ clientApiRoutes.post("/customer/orders/:id/payment",customerAuth,async(req,res)=
 clientApiRoutes.get("/customer/notices",customerAuth,async(req,res)=>res.set("Cache-Control","no-store").json(await customerNotices(req.customer.sub)));
 clientApiRoutes.post("/customer/notices/seen",customerAuth,async(req,res)=>res.json(await markNoticeSeen(req.customer.sub,req.body?.order_id,req.body?.stage)));
 clientApiRoutes.get("/public/menu",async(req,res)=>res.status(200).json(await operations.menu(req)));
+clientApiRoutes.post("/public/promo",async(req,res)=>res.set("Cache-Control","no-store").json(await operations.promotionQuote(req)));
 clientApiRoutes.post("/orders",customerAuth,async(req,res)=>res.status(201).json(await operations.createOrder(req)));
 clientApiRoutes.get("/customer/orders",customerAuth,async(req,res)=>res.status(200).json(await operations.customerOrders(req)));
 clientApiRoutes.get(["/customer/orders/:id","/orders/:id/public"],customerAuth,async(req,res)=>res.status(200).json(await operations.customerOrder(req)));

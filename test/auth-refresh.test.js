@@ -7,6 +7,7 @@ import net from "node:net";
 import jwt from "jsonwebtoken";
 import { query, pool } from "../src/db.js";
 import { hashPassword, signAdmin } from "../src/auth.js";
+import { createAuthSession, rotateAuthSession } from "../src/services/auth-sessions.js";
 
 test("mobile auth issues, rotates, revokes and scopes refresh sessions", { timeout: 60000 }, async (t) => {
   let restaurantId;
@@ -215,6 +216,15 @@ test("mobile auth issues, rotates, revokes and scopes refresh sessions", { timeo
       { refreshToken: successfulRotation.refreshToken },
       401,
     );
+
+    // Simultaneous renewals can deadlock in MariaDB: one wins and the rest are refused, never an error.
+    for (let round = 0; round < 25; round++) {
+      const { refreshToken } = await createAuthSession("customer", customerIds[0]);
+      const renewed = await Promise.all(
+        Array.from({ length: 6 }, () => rotateAuthSession(refreshToken)),
+      );
+      assert.equal(renewed.filter(Boolean).length, 1);
+    }
 
     const adminEmail = `admin-${slug}@example.invalid`;
     const admin = await query(

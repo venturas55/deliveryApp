@@ -40,6 +40,11 @@
         Pedidos <span data-order-notification-count class="admin-navigation__badge" hidden></span>
       </a>
 
+      <a href="/admin/kitchen"
+         {{#if kitchenActive}}aria-current="page"{{/if}}>
+        Cocina
+      </a>
+
       <a href="/admin/pedidotelefonico"
          {{#if pedidotelefonicoActive}}aria-current="page"{{/if}}>
         Nuevo pedido
@@ -56,10 +61,7 @@
       </a>
 
       <!-- DESPLEGABLE GESTIÓN -->
-      <details class="navigation-dropdown"
-        {{#if productsActive}}open{{/if}}
-        {{#if providersActive}}open{{/if}}
-        {{#if configsActive}}open{{/if}}>
+      <details class="navigation-dropdown">
 
         <summary
           {{#if productsActive}}class="active"{{/if}}

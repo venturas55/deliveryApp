@@ -28,6 +28,16 @@ export function mobileOrder(row) {
   };
 }
 
+// Only what the kitchen needs: no contact data, address or prices.
+export async function kitchen(req) {
+  const board = await admin.adminKitchen(req);
+  const cards = orders => orders.map(order => ({
+    ...pick(order, ["id", "status", "delivery_method", "delivery_notes", "dueLabel", "minutes", "waited", "late", "quickStatus", "quickLabel", "quickConfirm", "askEta", "etaOptions"]),
+    items: order.items.map(item => pick(item, ["id", "product_name", "quantity"])),
+  }));
+  return { incoming: cards(board.incoming), columns: board.columns.map(({ key, title, orders }) => ({ key, title, orders: cards(orders) })) };
+}
+
 export async function restaurant(req) {
   return pick(await admin.adminConfigs(req), restaurantFields);
 }

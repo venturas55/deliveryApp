@@ -167,6 +167,7 @@ adminApiRoutes.post("/providers/:provider/test", async (req, res) =>
   res.status(200).json(await operations.testAdminDeliveryProvider(req)),
 );
 
+adminApiRoutes.get("/kitchen", async (req, res) => res.json(await mobile.kitchen(req)));
 adminApiRoutes.get("/orders", async (req, res) => {
   const rows = await operations.adminOrders(req);
   res.json(req.query.view === "mobile" ? rows.map(mobile.mobileOrder) : rows);

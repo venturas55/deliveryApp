@@ -62,7 +62,7 @@ function OrderTiming({ order }) {
 }
 
 // One tap for the step that needs no further choice.
-function NextStep({ order, busy, action }) {
+export function NextStep({ order, busy, action }) {
   const s = useStyles();
   const send = (body) => action("/status", { status: order.quickStatus, ...body }, "PATCH");
   if (order.askEta)
@@ -384,6 +384,9 @@ export function OrderDetail({ id }) {
             <Text style={s.text}>{t("Reparto: {{v0}}", { v0: t(money(order.delivery_cents)) })}</Text>
             <Text style={s.heading}>{t("Total: {{v0}}", { v0: t(money(order.total_cents)) })}</Text>
             <Text style={s.text}>{t("{{v0}} · {{v1}}", { v0: t(paymentName(order.payment_method)), v1: t(paymentStatus(order.payment_status)) })}</Text>
+            {Number(order.unwanted_payment_cents) > 0 && (
+              <Text accessibilityRole="alert" style={s.text}>{t("Hay {{v0}} por devolver al cliente. Revísalo en el panel web.", { v0: money(order.unwanted_payment_cents) })}</Text>
+            )}
             {order.canMarkPaid && (
               <Button
                 title={t("Marcar pago recibido")}

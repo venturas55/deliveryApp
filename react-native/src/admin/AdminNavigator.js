@@ -39,6 +39,7 @@ import {
   Settings,
   Statistics,
 } from "./Screens";
+import Kitchen from "./Kitchen";
 import useAdminData from "./useAdminData";
 import { ContentPane, SIDEBAR_WIDTH } from "../shared/layout";
 import useOrderSound from "./useOrderSound";
@@ -46,6 +47,7 @@ import useOrderSound from "./useOrderSound";
 const destinations = [
   ["dashboard", "Resumen"],
   ["orders", "Pedidos"],
+  ["kitchen", "Cocina"],
   ["create", "Nuevo pedido"],
   ["customers", "Clientes"],
   ["products", "Artículos"],
@@ -138,7 +140,7 @@ function Navigation({ current, navigate, sidebar }) {
   );
 }
 
-function OrderNotice({ navigate, soundEnabled }) {
+function OrderNotice({ navigate, soundEnabled, inKitchen }) {
   const { color } = useTheme();
   const s = useStyles();
   const [cursor, setCursor] = useState(null),
@@ -168,13 +170,17 @@ function OrderNotice({ navigate, soundEnabled }) {
       notify(added.length);
     }
   }, [data, cursor, notify]);
+  // The kitchen already shows the new orders.
+  useEffect(() => {
+    if (inKitchen) setCount(0);
+  }, [inKitchen, count]);
   return (
     <>
       {error && <Text style={s.error}>{t("Avisos: {{v0}}", { v0: t(error) })}</Text>}
       {soundError && (
         <Text accessibilityRole="alert" style={s.error}>{t("Sonido: {{v0}}", { v0: t(soundError) })}</Text>
       )}
-      {count > 0 && (
+      {count > 0 && !inKitchen && (
         <Card
           onPress={() => {
             setCount(0);
@@ -347,6 +353,7 @@ export default function AdminNavigator({ onClient, adminOnly = false }) {
   const titles = {
     dashboard: "Resumen",
     orders: "Pedidos",
+    kitchen: "Cocina",
     order: `Pedido #${current.params.id}`,
     customers: "Clientes",
     customer: "Cliente",
@@ -385,7 +392,7 @@ export default function AdminNavigator({ onClient, adminOnly = false }) {
             back={stack.length > 1 ? back : undefined}
           />
 
-          <OrderNotice navigate={navigate} soundEnabled={soundEnabled} />
+          <OrderNotice navigate={navigate} soundEnabled={soundEnabled} inKitchen={current.name === "kitchen"} />
           <View
             style={{ flex: 1 }}
             key={`${current.name}:${current.params.id || current.params.status || ""}`}
@@ -397,6 +404,7 @@ export default function AdminNavigator({ onClient, adminOnly = false }) {
                 initialStatus={current.params.status}
               />
             )}
+            {current.name === "kitchen" && <Kitchen openOrder={openOrder} />}
             {current.name === "order" && <OrderDetail id={current.params.id} />}
             {current.name === "customers" && (
               <Customers openCustomer={(id) => push("customer", { id })} />

@@ -56,6 +56,10 @@ function leftRestaurant(data,details){
   return data.pickup?.status==="completed"||!!data.undeliverable_action||!!data.undeliverable_reason||!!data.related_deliveries?.length||!!details.returnDeliveryId;
 }
 
+// The customer did not take the order (absent, refused it, wrong address). The restaurant decides about the money.
+const causedByCustomer=data=>[data.undeliverable_reason,data.cancellation_reason,data.cancelation_reason].some(reason=>
+  /customer|recipient|address/i.test(typeof reason==="string"?reason:`${reason?.primary_reason||""} ${reason?.secondary_reason||""}`));
+
 // The order goes back to ready, so it can go with another courier or be cancelled and refunded. Caller holds the row lock.
 export async function releaseDelivery(connection,order,extra={}){
   // New codes on the next request: Uber treats a repeated key as the same delivery.
@@ -67,6 +71,7 @@ export async function releaseDelivery(connection,order,extra={}){
 }
 
 // Caller holds the order row lock. Receipt and state update share its transaction.
+// With `refund`, the caller returns the card payment once that transaction is committed.
 export async function applyDeliveryUpdate(connection,order,update,{source="webhook"}={}){
   if(update.providerOrderId!==order.provider_order_id)throw new Error("El reparto recibido no coincide con el pedido");
   if(update.eventId){
@@ -81,13 +86,15 @@ export async function applyDeliveryUpdate(connection,order,update,{source="webho
     await releaseDelivery(connection,order,{by:"uber",reason:"Cancelado por Uber",eventId:update.eventId,raw:update.raw});
     return {ok:true,ignored:false,released:true};
   }
+  const refund=!ignored&&order.provider==="uber"&&update.status==="cancelled"&&order.status!=="cancelled"&&!causedByCustomer(update.data);
   if(!ignored){
     const details=detailsFrom(update,previous,order.pickup_verification_code,order.delivery_verification_code);
+    if(update.status==="cancelled"&&order.status!=="cancelled")details.customerCaused=causedByCustomer(update.data);
     if(source==="sync")details.syncedAt=new Date().toISOString();
     await connection.query("UPDATE orders SET status=?,provider_status=?,delivery_details_json=?,delivery_event_ms=? WHERE id=?",[update.status,update.providerStatus,JSON.stringify(details),Math.max(oldMs,update.eventMs),order.id]);
   }
   await connection.query("INSERT INTO order_events(order_id,event_type,payload_json,provider_event_id) VALUES(?,?,?,?)",[order.id,ignored?"delivery.ignored":source==="sync"?"delivery.synced":"delivery.updated",JSON.stringify({provider:order.provider,providerOrderId:update.providerOrderId,eventId:update.eventId,status:update.status,ignored,reason:stale?"Evento antiguo":backwards?"Transición no permitida":undefined,raw:update.raw}),update.eventId]);
-  return {ok:true,ignored};
+  return {ok:true,ignored,...(refund?{refund}:{})};
 }
 
 export function deliveryView(order){

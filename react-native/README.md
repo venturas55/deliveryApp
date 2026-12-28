@@ -90,7 +90,7 @@ Configura la URL absoluta de la API en `src/config.js`. En emulador Android usa 
 
 Incluye registro e inicio de sesión, carta, carrito local, checkout contra `POST /api/orders`, perfil, pedidos y estado. La sesión se restaura al abrir la app: el access token dura 30 minutos y permanece solo en memoria; el refresh token dura 30 días, se rota en cada renovación y se guarda en `expo-secure-store`. El cierre de sesión intenta revocar el refresh token en el backend. Tras aplicar la migración `019-auth-refresh-tokens.sql`, instala una nueva Development Build para incorporar SecureStore.
 
-El pedido online depende de Redsys; esta app primera versión solo ofrece efectivo y tarjeta al recibir. Para entrega a domicilio usa la dirección guardada en la cuenta; también permite recogida.
+La app abre en la carta y solo pide la cuenta al confirmar. Se puede pagar con tarjeta online (si el restaurante tiene una pasarela activa), en efectivo o, al recoger, con tarjeta en el local. Admite los mismos códigos de descuento que la web (`POST /api/public/promo` calcula el descuento y el servidor lo vuelve a calcular al crear el pedido). Para entrega a domicilio usa la dirección guardada en la cuenta; también permite recogida.
 
 
 Si haces cambios nativos que afecte a app.json o:

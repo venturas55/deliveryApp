@@ -7,6 +7,7 @@
       <p>Organiza artículos, precios e imágenes de tu carta.</p>
     </div>
     <a class="products-primary-link" href="#productForm">＋ Nuevo producto</a>
+    <a class="products-primary-link" href="/admin/menu-order">Ordenar carta</a>
     <a class="products-primary-link" href="#promotions">＋ Nueva Promo</a>
   </div>
 
@@ -63,10 +64,11 @@
     <label class="product-field">Nombre del producto<input name="name" value="{{product.name}}" maxlength="120" placeholder="Ej. Pizza Margarita" required></label>
     <label class="product-field">Descripción<textarea name="description" maxlength="255" rows="3" placeholder="Ingredientes o detalles del producto">{{product.description}}</textarea></label>
     <div class="product-fields-row">
-      <label class="product-field">Categoría<input name="category" value="{{product.category}}" maxlength="80" placeholder="Pizzas" required></label>
+      <label class="product-field">Categoría<input name="category" value="{{product.category}}" maxlength="80" placeholder="Pizzas" list="product-categories" required></label>
       <label class="product-field">Precio (€)<input name="price" type="number" min="0" max="21474836.47" step="0.01" value="{{decimal product.price_cents}}" placeholder="0,00" required></label>
     </div>
-    <label class="product-field">Orden en la carta<input name="sort_order" type="number" min="0" max="2147483647" step="1" value="{{product.sort_order}}" required><small>Los números menores aparecen primero.</small></label>
+    <datalist id="product-categories">{{#each productCategories}}<option value="{{this}}"></option>{{/each}}</datalist>
+    <label class="product-field">Orden dentro de la categoría<input name="sort_order" type="number" min="0" max="2147483647" step="1" value="{{product.sort_order}}" required><small>Los números menores aparecen primero. También puedes moverlo en <a href="/admin/menu-order">Ordenar carta</a>.</small></label>
 
     <details class="product-options-editor"{{#if product.hasOptions}} open{{/if}}>
       <summary>Tamaños, extras e ingredientes</summary>

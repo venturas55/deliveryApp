@@ -39,11 +39,13 @@ if(copyHours){
 let refreshingOrders=false;
 if(document.body.dataset.refresh)setInterval(async()=>{
   if(dirty||submitting||document.hidden||document.querySelector("details[data-hold-refresh][open]")||document.activeElement?.closest("form"))return;
-  if(document.querySelector("[data-orders-filter]")){
+  if(document.querySelector("[data-orders-filter],[data-live-refresh]")){
     if(refreshingOrders)return;
     refreshingOrders=true;
+    const problem=shown=>document.querySelectorAll("[data-refresh-problem]").forEach(element=>{element.hidden=!shown});
     try{
       const response=await fetch(location.href,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+      problem(!response.ok||response.redirected);
       if(!response.ok||response.redirected)return;
       const page=new DOMParser().parseFromString(await response.text(),"text/html");
       const updated=page.querySelector("#adminMain");
@@ -55,10 +57,16 @@ if(document.body.dataset.refresh)setInterval(async()=>{
         const updatedChips=updated.querySelector(".orders-status-chips");
         if(updatedChips)updatedChips.scrollLeft=scrollLeft;
       }
-    }catch{}finally{refreshingOrders=false;}
+    }catch{problem(true)}finally{refreshingOrders=false;}
   }else location.reload();
 },Number(document.body.dataset.refresh));
 window.addEventListener("pageshow",()=>{submitting=false});
+// The kitchen tablet stays on while the page is in view. Browsers only allow it with HTTPS.
+if(document.querySelector("[data-live-refresh]")&&navigator.wakeLock){
+  const keepOn=()=>{if(!document.hidden)navigator.wakeLock.request("screen").catch(()=>{})};
+  keepOn();
+  document.addEventListener("visibilitychange",keepOn);
+}
 
 const externalConsent=document.querySelector("[data-external-consent]");
 const googleMaps=[...document.querySelectorAll("[data-google-map]")];
@@ -144,21 +152,6 @@ document.querySelectorAll("[data-delivery-method]").forEach(select=>{
   };
   select.addEventListener("change",sync);
   sync();
-});
-
-document.querySelectorAll("[data-provider-tabs]").forEach(container=>{
-  const tabs=[...container.querySelectorAll("[data-provider-tab]")],panels=[...container.querySelectorAll("[data-provider-panel]")];
-  function activate(provider){
-    tabs.forEach(tab=>{const active=tab.dataset.providerTab===provider;tab.classList.toggle("is-active",active);tab.setAttribute("aria-selected",String(active))});
-    panels.forEach(panel=>{const active=panel.dataset.providerPanel===provider;panel.classList.toggle("is-active",active);panel.hidden=!active});
-  }
-  tabs.forEach((tab,index)=>tab.addEventListener("click",()=>activate(tab.dataset.providerTab)));
-  container.addEventListener("keydown",event=>{
-    if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
-    const current=tabs.findIndex(tab=>tab.getAttribute("aria-selected")==="true");
-    const next=event.key==="Home"?0:event.key==="End"?tabs.length-1:(current+(event.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length;
-    event.preventDefault();tabs[next].focus();activate(tabs[next].dataset.providerTab);
-  });
 });
 
 document.querySelectorAll("[data-print-pickup]").forEach(button=>button.addEventListener("click",()=>window.print()));

@@ -23,7 +23,11 @@ import {
   providerFields,
   saveDeliveryProvider,
 } from "../services/delivery-config.js";
-import { refundOrderPayment, refundUnwantedPayments, unwantedPayments } from "./payments.js";
+import { kitchenBoard } from "../services/kitchen.js";
+import { restaurantProducts } from "../services/menu-order.js";
+import { presentOrder } from "../services/order-presenter.js";
+import { sendOrderConfirmation } from "../services/order-confirmation.js";
+import { refundCancelledDelivery, refundOrderPayment, refundUnwantedPayments, unwantedPayments } from "./payments.js";
 import {
   activatePaymentGateway,
   getPaymentGateways,
@@ -475,6 +479,10 @@ function configsData(body, partial = false) {
   return data;
 }
 
+export async function adminKitchen(req) {
+  const [incoming, active] = await Promise.all(["pending", "in_progress"].map((filter) => adminOrders({ user: req.user, query: { filter } })));
+  return kitchenBoard([...incoming, ...active].map(presentOrder));
+}
 export async function adminOrders(req) {
   const groups = new Map([
     ["all", []],
@@ -657,7 +665,7 @@ export async function adminOrder(req) {
 
 // An online order that was never paid can go ahead if the restaurant charges it on delivery.
 export async function collectOnDelivery(req) {
-  return changeOrder(req, async (c, order) => {
+  const result = await changeOrder(req, async (c, order) => {
     if (order.payment_method !== "online" || !["pending", "failed"].includes(order.payment_status) ||
         ["delivered", "cancelled"].includes(order.status))
       throw orderError(409, "Este pedido no admite cambiar el cobro a la entrega");
@@ -665,6 +673,8 @@ export async function collectOnDelivery(req) {
     await logEvent(c, order.id, "payment.collect_on_delivery", { admin_id: req.user.sub });
     return { ok: true };
   });
+  sendOrderConfirmation(req.params.id);
+  return result;
 }
 
 export async function retryRefund(req) {
@@ -994,7 +1004,7 @@ export async function unassignOrderCourier(req) {
 }
 
 export async function syncDelivery(req) {
-  return changeOrder(req, async (c, order) => {
+  const result = await changeOrder(req, async (c, order) => {
     if (order.provider !== "uber" || !order.provider_order_id)
       throw orderError(409, "Este pedido no tiene reparto Uber");
     const provider = await getConfiguredDeliveryProvider(
@@ -1007,6 +1017,8 @@ export async function syncDelivery(req) {
     if (!update) throw orderError(502, "Uber devolvió un estado no reconocido");
     return applyDeliveryUpdate(c, order, update, { source: "sync" });
   });
+  if (result.refund) await refundCancelledDelivery(req.params.id, req.user.restaurant_id);
+  return result;
 }
 
 export async function pickupQr(req) {
@@ -1183,10 +1195,7 @@ export const adminProductRows = (req) =>
   );
 
 export async function adminProducts(req) {
-  const products = await query(
-    "SELECT * FROM products WHERE restaurant_id=? ORDER BY category,sort_order,id",
-    [req.user.restaurant_id],
-  );
+  const products = await restaurantProducts(req.user.restaurant_id);
   return products.map((product) => ({ ...publicProduct(product), options_form: optionsForm(product) }));
 }
 
@@ -1232,12 +1241,12 @@ export async function saveAdminDeliveryProvider(req) {
 
 export async function testAdminDeliveryProvider(req) {
   const providerName = req.params.provider;
-  const provider = await getConfiguredDeliveryProvider(
-    req.user.restaurant_id,
-    providerName,
-    true,
-  );
   try {
+    const provider = await getConfiguredDeliveryProvider(
+      req.user.restaurant_id,
+      providerName,
+      true,
+    );
     const result = await provider.testConnection();
     await query(
       "UPDATE delivery_providers SET last_test_status='ok',last_test_error=NULL,last_tested_at=CURRENT_TIMESTAMP WHERE restaurant_id=? AND provider=?",

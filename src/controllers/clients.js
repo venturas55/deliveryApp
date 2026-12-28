@@ -12,6 +12,9 @@ import {cleanAddress,validateAddress} from "../services/geocoding.js";
 import {getConfiguredDeliveryProvider} from "../delivery/index.js";
 import {normalizeDelivery,applyDeliveryUpdate} from "../services/delivery-tracking.js";
 import {quotePromotion} from "./promotions.js";
+import {refundCancelledDelivery} from "./payments.js";
+import {restaurantProducts} from "../services/menu-order.js";
+import {sendOrderConfirmation} from "../services/order-confirmation.js";
 import {canPayOrder,paymentLink} from "../services/customer-order-payment.js";
 import {onlinePaymentGateway,requireActivePaymentConfig} from "../services/payment-config.js";
 import {openingStatus,openTimeSlots,requireOpen} from "../services/opening-hours.js";
@@ -29,7 +32,7 @@ async function syncCustomerDelivery(order,customerId){
     const snapshot=await provider.get(order.provider_order_id);
     const update=normalizeDelivery("uber",snapshot,{snapshot:true});
     if(!update)return;
-    await transaction(async connection=>{
+    const applied=await transaction(async connection=>{
       const rows=await connection.query("SELECT * FROM orders WHERE id=? AND customer_id=? FOR UPDATE",[order.id,customerId]);
       if(!rows.length||rows[0].provider!=="uber")return;
       const result=await applyDeliveryUpdate(connection,rows[0],update,{source:"sync"});
@@ -39,7 +42,9 @@ async function syncCustomerDelivery(order,customerId){
         current.customerSyncedAt=new Date().toISOString();
         await connection.query("UPDATE orders SET delivery_details_json=? WHERE id=?",[JSON.stringify(current),order.id]);
       }
+      return result;
     });
+    if(applied?.refund)await refundCancelledDelivery(order.id,order.restaurant_id);
   }catch{
     // El webhook o la siguiente recarga pueden completar la actualización.
   }
@@ -47,7 +52,7 @@ async function syncCustomerDelivery(order,customerId){
 
 export async function menu(req){
   const r=await getRestaurant(req.query.restaurant_id); if(!r)throw httpError(404,"Restaurante no encontrado");
-  const products=await query("SELECT * FROM products WHERE restaurant_id=? AND active=1 ORDER BY category,sort_order,id",[r.id]);
+  const products=(await restaurantProducts(r.id)).filter(product=>Number(product.active)===1);
   const zones=await query("SELECT * FROM delivery_zones WHERE restaurant_id=? AND active=1",[r.id]);
   return ({restaurant:r,products:products.map(publicProduct),zones,online_payment:!!await onlinePaymentGateway(r.id),time_slots:openTimeSlots(r),opening:openingStatus(r),order_timezone:"Europe/Madrid",delivery_pricing:{base_cents:Number(r.delivery_base_cents ?? process.env.DELIVERY_BASE_CENTS ?? 399),free_from_cents:Number(r.free_delivery_from_cents ?? process.env.FREE_DELIVERY_FROM_CENTS ?? 3000)}});
 }
@@ -60,6 +65,29 @@ export async function product(id) {
     [id]
   );
   return product ? publicProduct(product) : null;
+}
+
+async function priceItems(restaurantId,items){
+  const ids=items.map(x=>Number(x?.product_id)).filter(id=>Number.isInteger(id)&&id>0);
+  if(ids.length!==items.length)throw httpError(400,"Productos no validos");
+  const products=await query(`SELECT id,name,category,price_cents,options_json FROM products WHERE restaurant_id=? AND active=1 AND id IN (${ids.map(()=>"?").join(",")})`,[restaurantId,...ids]);
+  const map=new Map(products.map(p=>[Number(p.id),p])); let subtotal=0; const normalized=[];
+  for(const x of items){
+    const p=map.get(Number(x.product_id)),q=Number(x.quantity);
+    if(!p||!Number.isInteger(q)||q<1||q>50)throw httpError(400,"Producto/cantidad inválidos");
+    const {name,unit_price_cents}=configureProduct(p,x);
+    subtotal+=unit_price_cents*q;normalized.push({id:p.id,product_id:p.id,product_name:name,category:p.category,price_cents:unit_price_cents,quantity:q,unit_price_cents});
+  }
+  return {normalized,subtotal};
+}
+
+// The app shows the discount before ordering. createOrder calculates it again.
+export async function promotionQuote(req){
+  const {restaurant_id,promo_code,items}=req.body||{};
+  const r=await getRestaurant(restaurant_id); if(!r)throw httpError(404,"Restaurante no encontrado");
+  if(typeof promo_code!=="string"||!promo_code.trim())throw httpError(400,"Escribe un código de descuento.");
+  if(!Array.isArray(items)||!items.length)throw httpError(400,"Faltan datos del pedido");
+  return quotePromotion(r.id,promo_code,(await priceItems(r.id,items)).normalized);
 }
 
 export async function createOrder(req){
@@ -84,17 +112,8 @@ export async function createOrder(req){
   }
   if(!customer_name.trim()||!customer_phone.trim()||!delivery_address.trim())throw httpError(400,"Completa tu nombre, telefono y direccion de entrega en Mi cuenta o en el pedido");
   if(!customer_name||!customer_phone||!delivery_address||!Array.isArray(items)||!items.length)throw httpError(400,"Faltan datos del pedido");
-  const ids=items.map(x=>Number(x?.product_id)).filter(id=>Number.isInteger(id)&&id>0);
-  if(ids.length!==items.length)throw httpError(400,"Productos no validos");
   if(!["cash","online","card_on_delivery"].includes(payment_method))throw httpError(400,"Forma de pago no valida");
-  const products=await query(`SELECT id,name,category,price_cents,options_json FROM products WHERE restaurant_id=? AND active=1 AND id IN (${ids.map(()=>"?").join(",")})`,[r.id,...ids]);
-  const map=new Map(products.map(p=>[Number(p.id),p])); let subtotal=0; const normalized=[];
-  for(const x of items){
-    const p=map.get(Number(x.product_id)),q=Number(x.quantity);
-    if(!p||!Number.isInteger(q)||q<1||q>50)throw httpError(400,"Producto/cantidad inválidos");
-    const {name,unit_price_cents}=configureProduct(p,x);
-    subtotal+=unit_price_cents*q;normalized.push({id:p.id,product_id:p.id,product_name:name,category:p.category,price_cents:unit_price_cents,quantity:q,unit_price_cents});
-  }
+  const {normalized,subtotal}=await priceItems(r.id,items);
   if(!isPickup)checkDeliveryZone(await query("SELECT * FROM delivery_zones WHERE restaurant_id=? AND active=1",[r.id]),address.postal_code,subtotal);
   if(payment_method==="online")await requireActivePaymentConfig(r.id);
   const promotion=await quotePromotion(r.id,body.promo_code,normalized);
@@ -109,6 +128,8 @@ export async function createOrder(req){
     await logEvent(c,id,"order.created",{status:"new"});
     return id;
   });
+  // A card order is confirmed when the bank notifies the payment.
+  if(payment_method!=="online")sendOrderConfirmation(orderId);
   return ({id:orderId,total_cents:total,status:"new",delivery_method,scheduled_for:scheduledFor?scheduledFor.replace(" ","T")+"Z":null,discount_cents:promotion.discount_cents,promo_code:promotion.code||null});
 }
 

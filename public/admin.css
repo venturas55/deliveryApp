@@ -2330,3 +2330,78 @@ html[data-theme="dark"] .orders-native .orders-native-payment--failed { color: #
 .option-group label { display: flex; align-items: center; gap: .6rem; min-height: 36px; margin: 0; }
 .option-group input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; }
 .option-group span { flex: 1; }
+
+.provider-tab { text-decoration: none; }
+.provider-alert ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+.provider-alert code { display: block; overflow-wrap: anywhere; }
+.provider-form code { overflow-wrap: anywhere; }
+.provider-advanced { margin: 0 0 1rem; }
+.provider-advanced summary { padding: .7rem 0; cursor: pointer; font-weight: 600; }
+.provider-advanced label { display: block; margin-bottom: .5rem; font-size: .8rem; font-weight: 700; }
+.provider-use { position: relative; margin: 0 0 1rem; }
+
+/* Orden de la carta */
+.menu-order-category { margin: 0 0 1rem; padding: 1rem; border: 1px solid var(--admin-border); border-radius: var(--admin-radius-lg); background: var(--admin-surface); scroll-margin-top: 1rem; }
+.menu-order-category header { padding: 0 0 .5rem; border: 0; background: none; }
+.menu-order-category header, .menu-order-category li { display: flex; align-items: center; gap: 1rem; }
+.menu-order-category h2 { flex: 1; margin: 0; font-size: 1.15rem; }
+.menu-order-category ol { margin: .6rem 0 0; padding: 0; list-style: none; }
+.menu-order-category li { padding: .35rem 0; border-top: 1px solid var(--admin-border); }
+.menu-order-category li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.menu-order-category form { display: flex; gap: .4rem; }
+.menu-order-category button { width: 44px; min-height: 44px; margin: 0; padding: 0; border: 1px solid var(--admin-border); background: transparent; color: var(--admin-text); font-size: 1.1rem; }
+.menu-order-category button:disabled { opacity: .3; cursor: default; }
+.menu-order-rename summary { padding: .4rem 0; cursor: pointer; color: var(--admin-muted); font-size: .9rem; }
+.menu-order-rename form { flex-wrap: wrap; align-items: end; }
+.menu-order-rename label { flex: 1 1 220px; max-width: 420px; }
+.menu-order-rename input { width: 100%; min-height: 44px; margin: .25rem 0 0; }
+.menu-order-category .menu-order-rename button { width: auto; padding: 0 1.2rem; font-size: 1rem; }
+.menu-order-rename p { margin: .4rem 0 .6rem; color: var(--admin-muted); font-size: .85rem; }
+.menu-order-merge { margin-bottom: 1rem; }
+.menu-order-merge button { width: auto; margin: 0 1rem 0 0; }
+
+/* Cocina: se lee de lejos en una tablet. */
+.kitchen.admin-page { max-width: none; }
+.kitchen-header { padding: 0; border: 0; background: none; justify-content: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.kitchen-header h1 { margin: 0; }
+.kitchen-problem { margin: 0; padding: .6rem 1rem; border-radius: 10px; background: #fee2e2; color: #7f1d1d; font-weight: 600; }
+.kitchen-problem a { color: inherit; }
+.kitchen-incoming { margin-bottom: 1.25rem; padding: 1rem; border-radius: 14px; background: #fef3c7; }
+.kitchen-incoming h2 { margin: 0 0 .75rem; color: #78350f; }
+.kitchen-incoming > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+.kitchen-board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.kitchen-column { display: grid; gap: .8rem; }
+.kitchen-column h2 { margin: 0; font-size: 1.15rem; }
+.kitchen-column h2 span { color: var(--admin-muted); }
+.kitchen-empty { margin: 0; color: var(--admin-muted); }
+.kitchen-card { display: flex; flex-direction: column; align-items: stretch; margin: 0; gap: .6rem; padding: 1rem; border: 1px solid var(--admin-border); border-left: 6px solid var(--admin-green); border-radius: 14px; background: var(--admin-surface); color: var(--admin-text); }
+.kitchen-card.is-late { border-left-color: var(--admin-danger); }
+.kitchen-card header { padding: 0; border: 0; background: none; display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.kitchen-card h3 { margin: 0; font-size: 1.3rem; }
+.kitchen-card h3 a { color: inherit; }
+.kitchen-due { margin: 0; font-size: 1.1rem; }
+.kitchen-due strong { font-size: 1.5rem; }
+.is-late .kitchen-due span { color: var(--admin-danger); font-weight: 700; }
+.kitchen-card ul { margin: 0; padding: 0; list-style: none; font-size: 1.25rem; line-height: 1.4; overflow-wrap: anywhere; }
+.kitchen-card li + li { margin-top: .35rem; }
+.kitchen-note { margin: 0; padding: .6rem .8rem; border-radius: 10px; background: #fef3c7; color: #78350f; font-size: 1.1rem; overflow-wrap: anywhere; }
+.kitchen-card .next-step button { width: 100%; min-height: 56px; font-size: 1.05rem; }
+.kitchen-column--ready .kitchen-card { opacity: .85; }
+@media (max-width: 760px) { .kitchen-board { grid-template-columns: minmax(0, 1fr); } }
+
+/* Las tarjetas ocupan todo su ancho (article trae align-items: center). */
+.product-card { align-items: stretch; }
+
+/* Tema oscuro: textos y bordes que quedaban sin contraste */
+html[data-theme="dark"] .admin-area :is(.products-summary strong, .product-card-title strong, .provider-form legend) { color: var(--admin-text); }
+html[data-theme="dark"] .admin-area :is(.product-card-description, .product-card-category, .product-card-caption, .products-summary span) { color: var(--admin-muted); }
+html[data-theme="dark"] .admin-area :is(.products-summary div, .provider-form fieldset) { border-color: var(--admin-border); }
+html[data-theme="dark"] .admin-area .provider-tab.is-active { background: var(--admin-surface); color: var(--admin-text); }
+html[data-theme="dark"] .admin-area .admin-page-header > a:not(.products-primary-link) { color: #93c5fd; }
+html[data-theme="dark"] .admin-area .kitchen-incoming { background: #3b2a0c; }
+html[data-theme="dark"] .admin-area .kitchen-incoming > h2 { color: #fde68a; }
+html[data-theme="dark"] .admin-area .kitchen-card { border-left-color: var(--admin-green); }
+html[data-theme="dark"] .admin-area .kitchen-card.is-late { border-left-color: #f87171; }
+html[data-theme="dark"] .is-late .kitchen-due span { color: #fca5a5; }
+html[data-theme="dark"] .kitchen-card .next-step button { background: #15803d; color: #fff; }
+html[data-theme="dark"] .admin-area .restaurant-brand strong { color: var(--admin-text); }

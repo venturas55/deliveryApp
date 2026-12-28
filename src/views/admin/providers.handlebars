@@ -3,88 +3,86 @@
     <div>
       <p class="eyebrow">OPERACIONES</p>
       <h1>Proveedores de reparto</h1>
-      <p class="providers-lede">Configura tus conexiones de reparto por restaurante y controla su disponibilidad desde un único lugar.</p>
+      <p class="providers-lede">Conecta una empresa de reparto para pedir repartidores desde cada pedido. Si solo usas repartidores propios, no necesitas nada de esto.</p>
     </div>
-    <div class="providers-lock" aria-label="Credenciales cifradas"><span aria-hidden="true">●</span><span>Credenciales cifradas</span></div>
+    <div class="providers-lock"><span aria-hidden="true">●</span><span>Claves cifradas</span></div>
   </div>
 
-  <div class="provider-tabs" data-provider-tabs>
-    <div class="provider-tablist" role="tablist" aria-label="Proveedores de reparto">
+  <div class="provider-tabs">
+    <nav class="provider-tablist" aria-label="Proveedores de reparto">
       {{#each deliveryProviders}}
-      <button class="provider-tab{{#if @first}} is-active{{/if}}" id="provider-tab-{{provider}}" type="button" role="tab" aria-controls="provider-panel-{{provider}}" aria-selected="{{#if @first}}true{{else}}false{{/if}}" data-provider-tab="{{provider}}">
-        <span class="provider-tab-icon" aria-hidden="true">{{#if (eq provider "uber")}}U{{else if (eq provider "glovo")}}G{{else if (eq provider "just_eat_jet_go")}}{{/if}}</span>
-        <span class="provider-tab-copy"><strong>{{#if (eq provider "uber")}}Uber Direct{{else if (eq provider "glovo")}}Glovo On-Demand{{else if (eq provider "just_eat_jet_go")}}Just Eat JET Go{{/if}}</strong><small>{{#if enabled}}Activo{{else}}Desactivado{{/if}}</small></span>
+      <a class="provider-tab{{#if selected}} is-active{{/if}}" href="/admin/providers?provider={{provider}}"{{#if selected}} aria-current="page"{{/if}}>
+        <span class="provider-tab-copy"><strong>{{label}}</strong><small>{{#if enabled}}Activo{{else if configured}}Desactivado{{else}}Sin conectar{{/if}}</small></span>
         <span class="provider-status-dot{{#if enabled}} is-on{{/if}}" aria-hidden="true"></span>
-      </button>
+      </a>
       {{/each}}
-    </div>
+    </nav>
 
-    {{#each deliveryProviders}}
-    <section class="provider-panel{{#if @first}} is-active{{/if}}" id="provider-panel-{{provider}}" role="tabpanel" aria-labelledby="provider-tab-{{provider}}" data-provider-panel="{{provider}}"{{#unless @first}} hidden{{/unless}}>
-      <div class="provider-panel-header">
-        <div>
-          <p class="provider-kicker">CONEXIÓN {{#if (eq provider "uber")}}UBER{{else if (eq provider "glovo")}}GLOVO{{else if (eq provider "just_eat_jet_go")}}JUST EAT{{/if}}</p>
-          <h2>{{#if (eq provider "uber")}}Uber Direct{{else if (eq provider "glovo")}}Glovo On-Demand{{else if (eq provider "just_eat_jet_go")}}Just Eat JET Go{{/if}}</h2>
-        </div>
-        <div class="provider-state-group">
-          <span class="state-pill{{#if enabled}} is-active{{/if}}"><span aria-hidden="true"></span>{{#if enabled}}Activo{{else}}Desactivado{{/if}}</span>
-          <span class="credential-state"><span aria-hidden="true">{{#if configured}}✓{{else}}!{{/if}}</span>{{#if configured}}Credenciales configuradas{{else}}Credenciales pendientes{{/if}}</span>
-        </div>
-      </div>
-      {{#if lastTestStatus}}<div class="provider-alert{{#if (eq lastTestStatus "ok")}} is-success{{/if}}"><strong>Última comprobación: {{lastTestStatus}}</strong>{{#if lastTestError}}<span>{{lastTestError}}</span>{{/if}}</div>{{/if}}
+    {{#with current}}
+    <section class="provider-panel is-active">
+      <h2>{{label}}</h2>
+      {{#if problem}}<div class="provider-alert" role="alert"><strong>{{problem}}</strong>{{#if lastTestError}}<details><summary>Detalle técnico</summary><code>{{lastTestError}}</code></details>{{/if}}</div>
+      {{else if (eq lastTestStatus "ok")}}<div class="provider-alert is-success" role="status"><strong>Conexión comprobada: {{label}} acepta tus claves.</strong></div>{{/if}}
+      {{#if missing.length}}{{#if started}}<div class="provider-alert" role="status"><strong>No se puede activar todavía. Falta:</strong><ul>{{#each missing}}<li>{{this}}</li>{{/each}}</ul></div>{{/if}}{{/if}}
 
       <form class="provider-form" method="post" action="/admin/providers/{{provider}}">
         {{> csrf}}
-        <div class="provider-form-grid">
-          <fieldset class="provider-section">
-            <legend>Estado de conexión</legend>
-            <label class="toggle-row"><span><strong>Usar este proveedor</strong><small>Podrá recibir cotizaciones para pedidos listos.</small></span><input class="toggle-input" name="enabled" value="1" type="checkbox"{{#if enabled}} checked{{/if}}><span class="toggle-track" aria-hidden="true"></span></label>
-          </fieldset>
-          <fieldset class="provider-section">
-            <legend>Credenciales</legend>
-            <p class="field-hint">Deja los secretos vacíos para conservar los actuales.</p>
-            <label>Client ID<input name="credentials[clientId]" autocomplete="off" placeholder="Introduce el client ID"></label>
-            <label>Client secret<input name="credentials[clientSecret]" type="password" autocomplete="new-password" placeholder="No se muestra por seguridad"></label>
-            {{#if (eq provider "just_eat_jet_go")}}<label>API key<input name="credentials[apiKey]" type="password" autocomplete="new-password" placeholder="Opcional si JET Go usa API key"></label>{{/if}}
-          </fieldset>
-        </div>
+        <fieldset class="provider-section">
+          <legend>1. Tu cuenta</legend>
+          <p class="field-hint">{{#if (eq provider "uber")}}Los tres datos están en el panel de Uber Direct, en el apartado para desarrolladores.{{else}}Te los da {{label}} al firmar el contrato.{{/if}}{{#if configured}} Las claves ya están guardadas: déjalas vacías para conservarlas.{{/if}}</p>
+          {{#if (eq provider "uber")}}<label>Customer ID<input name="settings[customerId]" value="{{settings.customerId}}" autocomplete="off" required></label>{{/if}}
+          <div class="field-grid">
+            <label>Client ID<input name="credentials[clientId]" autocomplete="off"{{#if configured}} placeholder="Guardado"{{/if}}></label>
+            <label>Client secret<input name="credentials[clientSecret]" type="password" autocomplete="new-password"{{#if configured}} placeholder="Guardado"{{/if}}></label>
+          </div>
+          {{#if (eq provider "just_eat_jet_go")}}<label>API key (solo si te la han dado)<input name="credentials[apiKey]" type="password" autocomplete="new-password"></label>{{/if}}
+        </fieldset>
 
-        <fieldset class="provider-section provider-details">
-          <legend>Datos de integración</legend>
+        {{#unless (eq provider "glovo")}}
+        <fieldset class="provider-section">
+          <legend>2. Dónde se recoge</legend>
+          <div class="field-grid">
+            <label>Nombre del local<input name="settings[pickupName]" value="{{#if settings.pickupName}}{{settings.pickupName}}{{else}}{{../restaurant.name}}{{/if}}" required></label>
+            <label>Teléfono del local<input name="settings[pickupPhone]" value="{{#if settings.pickupPhone}}{{settings.pickupPhone}}{{else}}{{../restaurant.phone}}{{/if}}" type="tel" placeholder="+34963510732" required></label>
+          </div>
+          {{#if usesRestaurantAddress}}<p>Dirección: <strong>{{../restaurantAddress}}</strong>. Se cambia en <a href="/admin/configs">Configuración</a>.</p>
+          {{else}}<label>Dirección de recogida<input name="settings[pickupAddress]" value="{{settings.pickupAddress}}" required></label>{{/if}}
+        </fieldset>
+        {{/unless}}
+
+        <fieldset class="provider-section">
+          <legend>{{#if (eq provider "glovo")}}2{{else}}3{{/if}}. Avisos del reparto</legend>
+          <p class="field-hint">Sirven para que el pedido se actualice solo cuando el repartidor lo recoge y lo entrega.</p>
+          {{#if webhookUrl}}<p>Copia esta dirección en el panel de {{label}}, en el apartado Webhooks:<br><code>{{webhookUrl}}</code></p>
+          {{else}}<p>Falta PUBLIC_URL en el servidor. Hasta entonces no se puede mostrar la dirección que hay que dar a {{label}}.</p>{{/if}}
+          <label>Clave de firma que te da {{label}}<input name="webhookSecret" type="password" autocomplete="new-password"></label>
+          <p class="field-hint">Déjala vacía para conservar la que haya.</p>
+        </fieldset>
+
+        <details class="provider-advanced"{{#if openAdvanced}} open{{/if}}>
+          <summary>Opciones avanzadas</summary>
           {{#if (eq provider "uber")}}
-            <div class="field-grid"><label>Customer ID<input name="settings[customerId]" value="{{settings.customerId}}" required></label><label>URL base<input name="settings[apiBaseUrl]" value="{{settings.apiBaseUrl}}" placeholder="https://api.uber.com"></label></div>
-            <div class="field-grid"><label>Nombre de recogida<input name="settings[pickupName]" value="{{settings.pickupName}}" required></label><label>Teléfono de recogida<input name="settings[pickupPhone]" value="{{settings.pickupPhone}}" placeholder="+34963510732" required></label></div>
-            <label>Dirección de recogida<input name="settings[pickupAddress]" value="{{settings.pickupAddress}}" required></label>
-            <div class="field-grid"><label>Latitud<input name="settings[pickupLat]" value="{{settings.pickupLat}}"></label><label>Longitud<input name="settings[pickupLng]" value="{{settings.pickupLng}}"></label></div>
-            <label>Verificación de entrega<select name="settings[dropoffVerification]"><option value=""{{#unless settings.dropoffVerification}} selected{{/unless}}>Desactivada</option><option value="qr"{{#if (eq settings.dropoffVerification "qr")}} selected{{/if}}>QR del cliente</option></select></label>
+            <label>Código QR al entregar<select name="settings[dropoffVerification]"><option value="">No pedirlo</option><option value="qr"{{#if (eq settings.dropoffVerification "qr")}} selected{{/if}}>El cliente enseña un QR</option></select></label>
+            <p class="field-hint">Actívalo solo si tu contrato con Uber lo incluye.</p>
+            <label>URL base<input name="settings[apiBaseUrl]" value="{{settings.apiBaseUrl}}" placeholder="https://api.uber.com"></label>
+            {{#unless usesRestaurantAddress}}<div class="field-grid"><label>Latitud<input name="settings[pickupLat]" value="{{settings.pickupLat}}"></label><label>Longitud<input name="settings[pickupLng]" value="{{settings.pickupLng}}"></label></div>{{/unless}}
           {{else if (eq provider "glovo")}}
-            <div class="field-grid"><label>URL base contratada<input name="settings[apiBaseUrl]" value="{{settings.apiBaseUrl}}" required></label><label>Address book ID<input name="settings[addressBookId]" value="{{settings.addressBookId}}"></label></div>
-            <div class="field-grid"><label>Vendor ID<input name="settings[vendorId]" value="{{settings.vendorId}}"></label><label>Ruta de cotización<input name="settings[quotePath]" value="{{settings.quotePath}}" placeholder="/v2/laas/quotes"></label></div>
-            <label>Ruta de creación contratada<input name="settings[createPath]" value="{{settings.createPath}}" placeholder="Solo si Glovo la proporciona"></label>
-          {{else if (eq provider "just_eat_jet_go")}}
-            <div class="field-grid"><label>URL base contratada<input name="settings[apiBaseUrl]" value="{{settings.apiBaseUrl}}" required></label><label>Account ID<input name="settings[accountId]" value="{{settings.accountId}}"></label></div>
-            <div class="field-grid"><label>Ruta de token<input name="settings[tokenPath]" value="{{settings.tokenPath}}" placeholder="/oauth/token"></label><label>Ruta de cotización<input name="settings[quotePath]" value="{{settings.quotePath}}" required></label></div>
-            <label>Ruta de creación contratada<input name="settings[createPath]" value="{{settings.createPath}}" required></label>
-            <div class="field-grid"><label>Nombre de recogida<input name="settings[pickupName]" value="{{settings.pickupName}}" required></label><label>Teléfono de recogida<input name="settings[pickupPhone]" value="{{settings.pickupPhone}}" required></label></div>
-            <label>Dirección de recogida<input name="settings[pickupAddress]" value="{{settings.pickupAddress}}" required></label>
+            <p class="field-hint">Estos datos dependen de tu contrato con Glovo.</p>
+            <label>URL base<input name="settings[apiBaseUrl]" value="{{settings.apiBaseUrl}}"></label>
+            <div class="field-grid"><label>Address book ID<input name="settings[addressBookId]" value="{{settings.addressBookId}}"></label><label>Vendor ID<input name="settings[vendorId]" value="{{settings.vendorId}}"></label></div>
+            <div class="field-grid"><label>Ruta de cotización<input name="settings[quotePath]" value="{{settings.quotePath}}" placeholder="/v2/laas/quotes"></label><label>Ruta de creación<input name="settings[createPath]" value="{{settings.createPath}}"></label></div>
           {{else}}
-            <div class="field-grid"><label>URL base contratada<input name="settings[apiBaseUrl]" value="{{settings.apiBaseUrl}}" required></label><label>Account ID<input name="settings[accountId]" value="{{settings.accountId}}"></label></div>
-            <div class="field-grid"><label>Ruta de token<input name="settings[tokenPath]" value="{{settings.tokenPath}}" placeholder="/oauth/token"></label><label>Ruta de cotización<input name="settings[quotePath]" value="{{settings.quotePath}}" required></label></div>
-            <label>Ruta de creación contratada<input name="settings[createPath]" value="{{settings.createPath}}" required></label>
-            <div class="field-grid"><label>Nombre de recogida<input name="settings[pickupName]" value="{{settings.pickupName}}" required></label><label>Teléfono de recogida<input name="settings[pickupPhone]" value="{{settings.pickupPhone}}" required></label></div>
-            <label>Dirección de recogida<input name="settings[pickupAddress]" value="{{settings.pickupAddress}}" required></label>
+            <p class="field-hint">Estos datos dependen de tu contrato con Just Eat.</p>
+            <div class="field-grid"><label>URL base<input name="settings[apiBaseUrl]" value="{{settings.apiBaseUrl}}"></label><label>Account ID<input name="settings[accountId]" value="{{settings.accountId}}"></label></div>
+            <div class="field-grid"><label>Ruta de cotización<input name="settings[quotePath]" value="{{settings.quotePath}}"></label><label>Ruta de creación<input name="settings[createPath]" value="{{settings.createPath}}"></label></div>
+            <label>Ruta de token<input name="settings[tokenPath]" value="{{settings.tokenPath}}" placeholder="/oauth/token"></label>
           {{/if}}
-        </fieldset>
+        </details>
 
-        <fieldset class="provider-section provider-security">
-          <legend>Webhooks</legend>
-          <label>Secreto de firma<input name="webhookSecret" type="password" autocomplete="new-password" placeholder="Opcional; se conserva si ya existe"></label>
-          <p class="field-hint">Endpoint: <code>/api/webhooks/delivery/{{provider}}/{{@root.restaurantId}}</code></p>
-        </fieldset>
-        <div class="provider-actions"><button class="button-primary" type="submit">Guardar configuración</button></div>
+        <label class="toggle-row provider-use"><span><strong>Usar {{label}}</strong><small>Aparecerá como opción en los pedidos listos.</small></span><input class="toggle-input" name="enabled" value="1" type="checkbox"{{#if enabled}} checked{{/if}}><span class="toggle-track" aria-hidden="true"></span></label>
+        <div class="provider-actions"><button class="button-primary" type="submit" name="test" value="1">Guardar y comprobar</button></div>
       </form>
-      <form class="provider-test" method="post" action="/admin/providers/{{provider}}/test">{{> csrf}}<button type="submit">Probar conexión</button></form>
     </section>
-    {{/each}}
+    {{/with}}
   </div>
 </section>

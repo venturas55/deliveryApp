@@ -4,6 +4,7 @@ import {refundCecabankPayment,verifyCecabankNotification} from "../services/ceca
 import {gatewayNames,getPaymentConfig} from "../services/payment-config.js";
 import {logEvent} from "../services/order-events.js";
 import {httpError} from "../services/http-error.js";
+import {sendOrderConfirmation} from "../services/order-confirmation.js";
 
 async function findPayment(gateway,reference){
   const [attempt]=await query(`SELECT a.order_id,o.restaurant_id FROM payment_attempts a JOIN orders o ON o.id=a.order_id
@@ -31,7 +32,7 @@ async function paymentConfig(gateway,reference){
  * respuesta y en Redsys queda como pagado para devolverlo a continuación.
  */
 async function applyNotification({gateway,orderId,reference,amountCents,currency,authorized,authorizationCode,gatewayReference}){
-  return transaction(async connection=>{
+  const result=await transaction(async connection=>{
     const [order]=await connection.query("SELECT * FROM orders WHERE id=? FOR UPDATE",[orderId]);
     const [attempt]=await connection.query("SELECT * FROM payment_attempts WHERE gateway=? AND reference=? FOR UPDATE",[gateway,reference]);
     if(Number(attempt.amount_cents)!==Number(amountCents))throw httpError(400,`Importe incorrecto para el pedido ${order.id}`);
@@ -61,6 +62,8 @@ async function applyNotification({gateway,orderId,reference,amountCents,currency
     await logEvent(connection,order.id,unwanted?"payment.unwanted":"payment.received",{gateway,reference,amountCents:Number(amountCents)});
     return {orderId:order.id,restaurantId:order.restaurant_id,paid:true,unwanted};
   });
+  if(result.paid&&!result.alreadyPaid&&!result.unwanted)sendOrderConfirmation(result.orderId);
+  return result;
 }
 
 export async function processRedsysNotification(body){
@@ -152,6 +155,17 @@ export async function refundOrderPayment(orderId,restaurantId){
     return {attempt,order};
   });
   if(claimed)await refundAttempt(claimed.attempt,claimed.order);
+}
+
+// Uber cancelled with the food already collected. Tried only once: if the bank does not confirm it, the order offers "Devolver ahora".
+export async function refundCancelledDelivery(orderId,restaurantId){
+  try{
+    const [order]=await query("SELECT redsys_order,payment_gateway FROM orders WHERE id=? AND restaurant_id=? AND payment_method='online'",[orderId,restaurantId]);
+    if(order?.redsys_order)await findPayment(order.payment_gateway||"redsys",order.redsys_order);
+    await refundUnwantedPayments(orderId,restaurantId);
+  }catch(error){
+    console.error("Devolución automática pendiente:",{orderId:String(orderId),error:error.message});
+  }
 }
 
 const unwantedSql=`SELECT a.* FROM payment_attempts a JOIN orders o ON o.id=a.order_id

@@ -1,0 +1,51 @@
+<section class="providers-page section-page admin-page">
+  <div class="providers-heading admin-page-header">
+    <div>
+      <p class="eyebrow">CARTA</p>
+      <h1>Orden de la carta</h1>
+      <p class="providers-lede">Los clientes ven las categorías y los artículos en este orden, en la web y en la app.</p>
+    </div>
+    <a class="orders-chip" href="/admin/products">Volver a los artículos</a>
+  </div>
+  {{#if merge}}
+  <div class="provider-alert menu-order-merge" role="alert">
+    <strong>Ya existe la categoría «{{merge.to}}».</strong>
+    <p>Puedes pasar a ella todos los artículos de «{{#if merge.from}}{{merge.from}}{{else}}Sin categoría{{/if}}». Después no se pueden separar de una vez.</p>
+    <form method="post" action="/admin/menu-order/rename">{{> csrf}}<input type="hidden" name="category" value="{{merge.from}}"><input type="hidden" name="name" value="{{merge.to}}">
+      <button name="merge" value="1">Unir las dos</button> <a href="/admin/menu-order">Cancelar</a>
+    </form>
+  </div>
+  {{/if}}
+  {{#each categories}}
+  <section class="menu-order-category" id="categoria-{{@index}}">
+    <header>
+      <h2>{{#if name}}{{name}}{{else}}Sin categoría{{/if}}</h2>
+      <form method="post" action="/admin/menu-order">{{> csrf}}<input type="hidden" name="category" value="{{name}}">
+        <button name="direction" value="up" aria-label="Subir {{name}}"{{#if @first}} disabled{{/if}}>↑</button>
+        <button name="direction" value="down" aria-label="Bajar {{name}}"{{#if @last}} disabled{{/if}}>↓</button>
+      </form>
+    </header>
+    <details class="menu-order-rename">
+      <summary>Cambiar nombre</summary>
+      <form method="post" action="/admin/menu-order/rename">{{> csrf}}<input type="hidden" name="category" value="{{name}}">
+        <label>Nombre nuevo <input name="name" value="{{name}}" maxlength="80" required></label>
+        <button>Guardar</button>
+      </form>
+      <p>Cambia en todos sus artículos y en las promociones que la usan.</p>
+    </details>
+    <ol>
+      {{#each products}}
+      <li>
+        <span>{{name}}{{#unless active}} <small>(oculto)</small>{{/unless}}</span>
+        <form method="post" action="/admin/menu-order">{{> csrf}}<input type="hidden" name="product" value="{{id}}">
+          <button name="direction" value="up" aria-label="Subir {{name}}"{{#if @first}} disabled{{/if}}>↑</button>
+          <button name="direction" value="down" aria-label="Bajar {{name}}"{{#if @last}} disabled{{/if}}>↓</button>
+        </form>
+      </li>
+      {{/each}}
+    </ol>
+  </section>
+  {{else}}
+  <p>Aún no hay artículos. <a href="/admin/products#productForm">Añade el primero</a>.</p>
+  {{/each}}
+</section>

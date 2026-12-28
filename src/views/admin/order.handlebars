@@ -79,7 +79,7 @@
   </div>
 {{/if}}
   {{#if order.awaitingPayment}}<p class="notice" role="status">El cliente todavía no ha pagado. Podrás aceptar el pedido cuando el banco confirme el pago o si lo cobras en la entrega.</p>{{/if}}
-  {{#if order.unwanted_payment_cents}}<div class="refund-info" role="alert"><strong>Hay {{money order.unwanted_payment_cents}} por devolver</strong><p>Se cobró un pago de un pedido cancelado o ya pagado y la devolución no se ha completado.</p><form method="post" action="/admin/orders/{{order.id}}/refund" data-confirm="¿Devolver {{money order.unwanted_payment_cents}} al cliente? Si el historial dice que no hubo confirmación, comprueba antes el panel del banco.">{{> csrf}}<button>Devolver ahora</button></form></div>{{/if}}
+  {{#if order.unwanted_payment_cents}}<div class="refund-info" role="alert"><strong>Hay {{money order.unwanted_payment_cents}} por devolver</strong><p>{{#if order.delivery.customerCaused}}Uber indica que no pudo entregar el pedido por un motivo del cliente. Decide si le devuelves el dinero.{{else}}Se cobró un pago de un pedido cancelado o ya pagado y la devolución no se ha completado.{{/if}}</p><form method="post" action="/admin/orders/{{order.id}}/refund" data-confirm="¿Devolver {{money order.unwanted_payment_cents}} al cliente? Si el historial dice que no hubo confirmación, comprueba antes el panel del banco.">{{> csrf}}<button>Devolver ahora</button></form></div>{{/if}}
   <div class="order-actions">
     {{> admin/next-step order=order}}
     {{#if order.canCollectOnDelivery}}<form method="post" action="/admin/orders/{{order.id}}/collect-on-delivery" data-confirm="¿Cobrar este pedido en efectivo en la entrega?">{{> csrf}}<button>Cobrar en la entrega</button></form>{{/if}}

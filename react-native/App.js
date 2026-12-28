@@ -122,9 +122,15 @@ function ClientNavigator({ onAdminAccess }) {
     finally { setTimeSlotsLoading(false); }
   }
   const [pickup, setPickup] = useState(false),
-    [payment, setPayment] = useState("online"),
+    [paymentChoice, setPayment] = useState("online"),
+    [onlinePayment, setOnlinePayment] = useState(true),
     [phone, setPhone] = useState(""),
     [notes, setNotes] = useState("");
+  const payment = paymentChoice === "online" && !onlinePayment ? "cash" : paymentChoice;
+  const [promoInput, setPromoInput] = useState(""),
+    [promoCode, setPromoCode] = useState(""),
+    [promo, setPromo] = useState(null),
+    [promoError, setPromoError] = useState("");
   const [activeCategory, setActiveCategory] = useState("");
   const restaurantLogo = productImageUrl(restaurant?.logo_url);
   const [logoFailed, setLogoFailed] = useState(false);
@@ -185,6 +191,29 @@ function ClientNavigator({ onAdminAccess }) {
     );
   }
   const total = cartTotal(cartLines);
+  const discountCents = Number(promo?.discount_cents || 0);
+  const promoItems = JSON.stringify(cartLines.map((item) => item.line));
+  // The discount depends on the cart, so the server calculates it again after each change.
+  useEffect(() => {
+    setPromo(null);
+    if (!promoCode || promoItems === "[]") return;
+    let alive = true;
+    api("/public/promo", {
+      method: "POST",
+      body: JSON.stringify({ restaurant_id: restaurant?.id, promo_code: promoCode, items: JSON.parse(promoItems) }),
+    })
+      .then((data) => {
+        if (alive) setPromo(data);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setPromoCode("");
+        setPromoError(e.message);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [promoCode, promoItems, restaurant?.id]);
   const deliveryCents = pickup
     ? 0
     : deliveryPricing
@@ -211,6 +240,7 @@ function ClientNavigator({ onAdminAccess }) {
     setRestaurant(m.restaurant);
     setTimeSlots(m.time_slots || []);
     setOpening(m.opening || null);
+    setOnlinePayment(m.online_payment !== false);
     setDeliveryPricing(
       m.delivery_pricing ||
         (m.restaurant
@@ -251,7 +281,8 @@ function ClientNavigator({ onAdminAccess }) {
             refreshOrders(restored),
           ]);
         } else {
-          setScreen("auth");
+          // An expired session does not hide the menu either.
+          setScreen("menu");
         }
       } catch (e) {
         setError(e.message);
@@ -309,7 +340,7 @@ function ClientNavigator({ onAdminAccess }) {
       const auth = await saveSession(data);
       setToken(auth);
       setProfile(data.customer);
-      setScreen("menu");
+      setScreen(quantities ? "cart" : "menu");
       await refreshProfile(auth);
     } catch (e) {
       setError(e.message);
@@ -399,7 +430,7 @@ function ClientNavigator({ onAdminAccess }) {
       const auth = await saveSession(data);
       setToken(auth);
       setProfile(data.customer);
-      setScreen("menu");
+      setScreen(quantities ? "cart" : "menu");
 
       await Promise.all([refreshProfile(auth), refreshOrders(auth)]);
     } catch (e) {
@@ -436,6 +467,7 @@ function ClientNavigator({ onAdminAccess }) {
             restaurant_id: restaurant?.id,
             delivery_method: pickup ? "pickup" : "delivery",
             payment_method: payment,
+            promo_code: promoCode,
             timing_mode: scheduledFor ? "scheduled" : "asap",
             scheduled_for: scheduledFor,
             customer_name: profile.name,
@@ -446,6 +478,8 @@ function ClientNavigator({ onAdminAccess }) {
         token,
       );
       setCart([]);
+      setPromoCode("");
+      setPromoInput("");
       setScheduledFor("");
       setScreen("order");
       if (payment === "online") {
@@ -503,7 +537,7 @@ function ClientNavigator({ onAdminAccess }) {
           onPress={() => {
             setError("");
             if (
-              (key === "orders" || key === "account" || key === "cart") &&
+              (key === "orders" || key === "account") &&
               !token
             ) {
               setScreen("auth");
@@ -750,12 +784,48 @@ function ClientNavigator({ onAdminAccess }) {
                       ? "Coste de env\u00edo no disponible"
                       : `Env\u00edo ${money(deliveryCents)}`)}</Text>
                 )}
-                {deliveryCents !== null && (
-                  <Text style={styles.total}>{t("Total {{v0}}", { v0: t(money(total + deliveryCents)) })}</Text>
+                {discountCents > 0 && (
+                  <Text style={[styles.muted, { textAlign: "right" }]}>{t("Descuento ({{v0}}) −{{v1}}", { v0: promo.code, v1: money(discountCents) })}</Text>
                 )}
+                {deliveryCents !== null && (
+                  <Text style={styles.total}>{t("Total {{v0}}", { v0: t(money(total - discountCents + deliveryCents)) })}</Text>
+                )}
+                <Text style={styles.label}>{t("Código de descuento")}</Text>
+                <View style={[styles.row, { alignItems: "center" }]}>
+                  <TextInput
+                    value={promoInput}
+                    onChangeText={setPromoInput}
+                    placeholder={t("Código de descuento")}
+                    placeholderTextColor={color("#817d75", "placeholderTextColor")}
+                    accessibilityLabel={t("Código de descuento")}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    maxLength={32}
+                    editable={!promoCode}
+                    style={[styles.input, { flex: 1, marginTop: 12, marginBottom: 0 }]}
+                  />
+                  <Button
+                    secondary
+                    title={t(promoCode ? "Quitar" : "Aplicar")}
+                    disabled={busy || (!promoCode && !promoInput.trim())}
+                    onPress={() => {
+                      setPromoError("");
+                      setPromoCode(promoCode ? "" : promoInput.trim().toUpperCase());
+                      if (promoCode) setPromoInput("");
+                    }}
+                  />
+                </View>
+                {!!promo?.description && <Text style={styles.muted}>{t(promo.description)}</Text>}
+                {!!promoError && <Text accessibilityLiveRegion="polite" style={[styles.error, { marginTop: 12, marginBottom: 0 }]}>{t(promoError)}</Text>}
               </>
             )}
-            {!!quantities && (
+            {!!quantities && !token && (
+              <>
+                <Button title={t("Acceder y continuar")} onPress={() => setScreen("auth")} />
+                <Text style={styles.muted}>{t("Inicia sesión o crea tu cuenta para confirmar. Conservaremos tu carrito.")}</Text>
+              </>
+            )}
+            {!!quantities && !!token && (
               <>
                 <Text style={styles.label}>{t("Entrega")}</Text>
                 <View style={styles.row}>
@@ -764,7 +834,7 @@ function ClientNavigator({ onAdminAccess }) {
                     title={t("A domicilio")}
                     onPress={() => {
                       setPickup(false);
-                      setPayment("online");
+                      if (payment === "card_on_delivery") setPayment("online");
                     }}
                   />
                   <Button
@@ -790,22 +860,30 @@ function ClientNavigator({ onAdminAccess }) {
                 </ScrollView>
                 {!!scheduledFor && <Text style={styles.muted}>{t("Hora solicitada: {{v0}}", {v0: timeSlots.find(slot => slot.value === scheduledFor)?.label || t("Actualizar horas")})}</Text>}
                 <Text style={styles.label}>{t("Pago")}</Text>
-                <View style={styles.row}>
-                  <Button
+                <View style={[styles.row, { flexWrap: "wrap" }]}>
+                  {onlinePayment && <Button
                     secondary={payment !== "online"}
                     title={t("Tarjeta")}
                     onPress={() => setPayment("online")}
-                  />
+                  />}
                   <Button
-                    secondary={payment !== "card_on_delivery"}
-                    title={t("Al recoger")}
-                    onPress={() => setPayment("card_on_delivery")}
-                    disabled={!pickup || busy}
+                    secondary={payment !== "cash"}
+                    title={t("Efectivo")}
+                    onPress={() => setPayment("cash")}
                   />
+                  {pickup && <Button
+                    secondary={payment !== "card_on_delivery"}
+                    title={t("Tarjeta al recoger")}
+                    onPress={() => setPayment("card_on_delivery")}
+                  />}
                 </View>
                 <Text style={styles.muted}>{t(payment === "online"
                     ? "Pago seguro con tarjeta en la página del banco."
-                    : "Paga con tarjeta al recoger en el local.")}</Text>
+                    : payment === "card_on_delivery"
+                      ? "Paga con tarjeta al recoger en el local."
+                      : pickup
+                        ? "Paga en efectivo al recoger en el local."
+                        : "Paga en efectivo al recibir el pedido.")}</Text>
                 <Button
                   title={t(busy ? "Enviando pedido" : "Confirmar pedido")}
                   onPress={checkout}
@@ -856,7 +934,7 @@ function ClientNavigator({ onAdminAccess }) {
           accessibilityRole="button"
           onPress={() => {
             setError("");
-            setScreen(token ? "cart" : "auth");
+            setScreen("cart");
           }}
           style={styles.cartBar}
         >

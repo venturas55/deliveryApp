@@ -11,6 +11,19 @@ function tokenHash(token) {
   return createHash("sha256").update(token).digest("hex");
 }
 
+// Two renewals of one session at the same time can deadlock. MariaDB undoes one
+// of them completely, so it only has to run again.
+async function sessionTransaction(work) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await transaction(work);
+    } catch (error) {
+      if (!["ER_LOCK_DEADLOCK", "ER_CHECKREAD"].includes(error.code) || attempt === 5)
+        throw error;
+    }
+  }
+}
+
 function newRefreshToken() {
   return randomBytes(32).toString("base64url");
 }
@@ -59,7 +72,7 @@ export async function createAuthSession(role, userId) {
 
   const refreshToken = newRefreshToken();
   const familyId = randomUUID();
-  return transaction(async (connection) => {
+  return sessionTransaction(async (connection) => {
     const user = await findSessionUser(connection, role, userId);
     if (!user) return null;
     await insertRefreshToken(connection, {
@@ -76,7 +89,7 @@ export async function rotateAuthSession(refreshToken) {
   if (!isValidRefreshToken(refreshToken)) return null;
   const hash = tokenHash(refreshToken);
 
-  return transaction(async (connection) => {
+  return sessionTransaction(async (connection) => {
     const rows = await connection.query(
       `SELECT id, family_id, role, subject_id, revoked_at,
               expires_at > NOW() AS unexpired
@@ -136,7 +149,7 @@ export async function rotateAuthSession(refreshToken) {
 export async function revokeAuthSession(refreshToken) {
   if (!isValidRefreshToken(refreshToken)) return false;
   const hash = tokenHash(refreshToken);
-  return transaction(async (connection) => {
+  return sessionTransaction(async (connection) => {
     const result = await connection.query(
       `UPDATE auth_refresh_tokens
        SET revoked_at=COALESCE(revoked_at, NOW())

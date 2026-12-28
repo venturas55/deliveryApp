@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
   free_delivery_from_cents INT NOT NULL DEFAULT 3000,
   delivery_mode ENUM('own','external','choose') NOT NULL DEFAULT 'choose',
   opening_json TEXT NULL,
+  category_order TEXT NULL,
   active TINYINT(1) NOT NULL DEFAULT 1,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -125,6 +126,7 @@ CREATE TABLE IF NOT EXISTS orders (
   estimated_for DATETIME NULL,
   cancel_reason VARCHAR(200) NULL,
   customer_seen_stage VARCHAR(20) NULL,
+  confirmation_sent_at DATETIME NULL,
   delivery_method ENUM('delivery','pickup') NOT NULL DEFAULT 'delivery',
   scheduled_for DATETIME NULL DEFAULT NULL,
   sales_channel ENUM('web','phone','telephone','counter') NOT NULL DEFAULT 'web',

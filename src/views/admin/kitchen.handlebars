@@ -1,0 +1,20 @@
+<section id="adminMain" class="kitchen admin-page" data-live-refresh>
+  <header class="kitchen-header">
+    <h1>Cocina</h1>
+    <p class="kitchen-problem" data-refresh-problem role="alert" hidden>Sin conexión: esta pantalla puede no estar al día. <a href="/admin/kitchen">Reintentar</a></p>
+  </header>
+  {{#if incoming.length}}
+  <section class="kitchen-incoming" aria-labelledby="kitchen-incoming">
+    <h2 id="kitchen-incoming">Por aceptar</h2>
+    <div>{{#each incoming}}{{> admin/kitchen-card}}{{/each}}</div>
+  </section>
+  {{/if}}
+  <div class="kitchen-board">
+    {{#each columns}}
+    <section class="kitchen-column kitchen-column--{{key}}" aria-labelledby="kitchen-{{key}}">
+      <h2 id="kitchen-{{key}}">{{title}} <span>{{count}}</span></h2>
+      {{#each orders}}{{> admin/kitchen-card}}{{else}}<p class="kitchen-empty">Nada por ahora.</p>{{/each}}
+    </section>
+    {{/each}}
+  </div>
+</section>

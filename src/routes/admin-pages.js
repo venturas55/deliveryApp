@@ -28,6 +28,8 @@ import { publicOrigin } from "../services/seo.js";
 import { getRestaurant } from "../services/restaurants.js";
 import { openingStatus, readOpening, weekHours } from "../services/opening-hours.js";
 import { addClosedDay, pauseOrders, removeClosedDay, saveHours } from "../services/opening-settings.js";
+import { menuCategories, moveCategory, moveProduct, renameCategory } from "../services/menu-order.js";
+import { missingFields, providerNames, providerProblem } from "../services/provider-help.js";
 import { localDay } from "../services/order-scheduling.js";
 import { searchAddresses } from "../services/geocoding.js";
 import {
@@ -131,6 +133,14 @@ router.get("/admin/orders", async (req, res) => {
     previousUrl: orders.length === 200 ? url({ before_id: String(orders.at(-1).id) }) : undefined,
     orders: orders.map(order => ({ ...presentOrder(order), elapsedMinutes: Math.max(0, Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000)) })),
     refresh: !req.query.before_id && !["delivered", "cancelled"].includes(status) && !["delivered", "cancelled"].includes(filter),
+  });
+});
+router.get("/admin/kitchen", async (req, res) => {
+  res.render("admin/kitchen", {
+    title: "Cocina",
+    kitchenActive: true,
+    ...(await admin.adminKitchen(req)),
+    refresh: true,
   });
 });
 router.get("/admin/order-notifications", async (req, res) => {
@@ -320,9 +330,9 @@ router.post("/admin/orders/:id/:action", validateCsrf, async (req, res) => {
   if (req.params.action === "dispatch")
     req.body = { provider: req.body.provider, quoteId: req.body.quoteId };
   await operation(req);
-  // The list sends its own address, so that it keeps the filters.
+  // The list and the kitchen send their own address, so that the person stays there.
   const back = String(req.body.return_to || "");
-  res.redirect(303, /^\/admin\/orders\?[^\r\n\\]*$/.test(back) ? back : "/admin/orders/" + req.params.id);
+  res.redirect(303, back === "/admin/kitchen" || /^\/admin\/orders\?[^\r\n\\]*$/.test(back) ? back : "/admin/orders/" + req.params.id);
 });
 router.get("/admin/products", async (req, res) => {
   const products = await admin.adminProducts(req);
@@ -354,22 +364,69 @@ router.get("/admin/products", async (req, res) => {
       .length,
   });
 });
+const renderMenuOrder = async (req, res, merge) =>
+  res.render("admin/menu-order", {
+    title: "Orden de la carta",
+    productsActive: true,
+    categories: menuCategories(await admin.adminProducts(req)),
+    merge,
+  });
+router.get("/admin/menu-order", (req, res) => renderMenuOrder(req, res));
+router.post("/admin/menu-order/rename", validateCsrf, async (req, res) => {
+  const from = String(req.body.category ?? ""), to = String(req.body.name ?? "").trim();
+  if ((await renameCategory(req.user.restaurant_id, from, to, req.body.merge === "1")) === "exists")
+    return renderMenuOrder(req, res.status(409), { from, to });
+  const index = menuCategories(await admin.adminProducts(req)).findIndex(({ name }) => name === to);
+  res.redirect(303, "/admin/menu-order#categoria-" + Math.max(0, index));
+});
+router.post("/admin/menu-order", validateCsrf, async (req, res) => {
+  const { category, product, direction } = req.body;
+  if (product !== undefined) await moveProduct(req.user.restaurant_id, product, direction);
+  else await moveCategory(req.user.restaurant_id, String(category ?? ""), direction);
+  const categories = menuCategories(await admin.adminProducts(req));
+  const index = categories.findIndex(({ name, products }) => product === undefined ? name === category : products.some((item) => String(item.id) === String(product)));
+  res.redirect(303, "/admin/menu-order#categoria-" + Math.max(0, index));
+});
+const pickupAddress = (restaurant) =>
+  restaurant.delivery_formatted_address || [restaurant.delivery_street, restaurant.delivery_number].filter(Boolean).join(" ");
 router.get("/admin/providers", async (req, res) => {
-  const deliveryProviders = await admin.adminDeliveryProviders(req);
+  const origin = publicOrigin();
+  const restaurant = await getRestaurant(req.user.restaurant_id);
+  const restaurantAddress = pickupAddress(restaurant);
+  const rows = await admin.adminDeliveryProviders(req);
+  const deliveryProviders = rows.map((row) => ({ ...row, label: providerNames[row.provider], selected: false }));
+  const current = deliveryProviders.find((row) => row.provider === req.query.provider) || deliveryProviders.find((row) => row.enabled) || deliveryProviders[0];
+  current.selected = true;
+  const missing = missingFields(current, restaurantAddress);
   res.render("admin/providers", {
     title: "Proveedores de reparto",
     providersActive: true,
     deliveryProviders,
-    restaurantId: req.user.restaurant_id,
+    restaurant,
+    restaurantAddress,
+    current: {
+      ...current,
+      missing,
+      started: current.configured || current.enabled || Object.keys(current.settings).length > 0,
+      problem: current.lastTestStatus === "error" && !missing.length ? providerProblem(current.lastTestError, current.provider) : null,
+      usesRestaurantAddress: current.provider === "uber" && !!restaurantAddress,
+      openAdvanced: current.provider !== "uber" && !current.settings.apiBaseUrl,
+      webhookUrl: origin ? `${origin}/api/webhooks/delivery/${current.provider}/${req.user.restaurant_id}` : null,
+    },
   });
 });
 router.post("/admin/providers/:provider", validateCsrf, async (req, res) => {
-  await admin.saveAdminDeliveryProvider(req);
-  res.redirect(303, "/admin/providers");
+  const saved = await admin.saveAdminDeliveryProvider(req);
+  // An active provider with missing data would stop the quotes of the others.
+  if (saved.enabled && missingFields(saved, pickupAddress(await getRestaurant(req.user.restaurant_id))).length)
+    await admin.saveAdminDeliveryProvider({ user: req.user, params: req.params, body: { enabled: "0" } });
+  // The result, good or bad, is stored with the provider and shown on the page.
+  if (req.body.test === "1" && saved.configured) await admin.testAdminDeliveryProvider(req).catch(() => {});
+  res.redirect(303, "/admin/providers?provider=" + req.params.provider);
 });
 router.post("/admin/providers/:provider/test", validateCsrf, async (req, res) => {
-  await admin.testAdminDeliveryProvider(req);
-  res.redirect(303, "/admin/providers");
+  await admin.testAdminDeliveryProvider(req).catch(() => {});
+  res.redirect(303, "/admin/providers?provider=" + encodeURIComponent(req.params.provider));
 });
 async function renderCouriers(req, res, access) {
   res.render("admin/couriers", {

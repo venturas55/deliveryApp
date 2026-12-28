@@ -424,7 +424,17 @@ En **Gestión → Repartidores** se elige cómo se reparte normalmente (repartid
 
 Cada repartidor entra en `/repartidor` con un enlace privado que se crea en esa pantalla (requiere `PUBLIC_URL`). La base de datos solo guarda el hash del enlace. Crear otro enlace o dar de baja al repartidor cierra sus sesiones. Desde ahí ve únicamente sus pedidos en curso, abre la ruta, llama al cliente y confirma recogida, cobro y entrega.
 
-Un reparto de Uber se puede cancelar desde el pedido antes de la recogida. Uber puede aplicar cargos. El pedido vuelve a **Listo** para asignarlo de nuevo; las notificaciones posteriores del reparto cancelado se ignoran. Si es Uber quien cancela antes de la recogida, el pedido también vuelve a **Listo** con un aviso. Si el repartidor ya lo tenía, queda cancelado.
+Un reparto de Uber se puede cancelar desde el pedido antes de la recogida. Uber puede aplicar cargos. El pedido vuelve a **Listo** para asignarlo de nuevo; las notificaciones posteriores del reparto cancelado se ignoran. Si es Uber quien cancela antes de la recogida, el pedido también vuelve a **Listo** con un aviso. Si el repartidor ya lo tenía, el pedido queda cancelado y el pago con tarjeta se devuelve automáticamente en la pasarela donde se cobró. Hay dos excepciones, y en ambas el pedido muestra **Devolver ahora**: que el banco no confirme la devolución, o que Uber indique que no se entregó por un motivo del cliente (ausente, rechazó el pedido o dirección incorrecta).
+
+## Orden de la carta, cocina y correo de confirmación
+
+Requieren `npm run migrate` (030 añade `restaurants.category_order`; 031 añade `orders.confirmation_sent_at`).
+
+- **Orden de la carta** (`/admin/menu-order`, desde «Ordenar carta»): el administrador sube o baja categorías y artículos. Se guarda en MariaDB y vale para la web, la app y los pedidos telefónicos. Las categorías que no se han movido van al final, por orden alfabético.
+- **Cambiar el nombre de una categoría**: en la misma pantalla. Cambia en todos sus artículos y en las promociones que la usan. Si el nombre ya existe, pregunta antes de unir las dos.
+- **Cocina** (`/admin/kitchen`): pensada para una tablet. Muestra qué preparar y para cuándo, sin teléfono, dirección ni precios, y se actualiza sola. Los pedidos con pago online pendiente no aparecen. La pantalla se mantiene encendida solo si el sitio usa HTTPS.
+- **Cocina en la app**: el administrador la abre en «Cocina» (`GET /api/admin/kitchen`). Usa `expo-keep-awake` para que la tablet no se apague, así que ejecuta `npm install` en `react-native` antes de compilar.
+- **Correo de confirmación**: se envía una vez por pedido, al crearlo o, si se paga online, cuando el banco confirma el cobro. Necesita las variables `EMAIL_*` en `.env`; sin `EMAIL_HOST` no se envía nada. Si falla, el pedido sigue adelante y queda anotado en su historial. Los pedidos telefónicos no lo envían.
 
 ## Google Pay y Apple Pay con Redsys
 
@@ -437,3 +447,49 @@ Los pedidos wallet se almacenan como `payment_method=online`; comparten importe 
 Validación antes de producción: probar Google Pay y Apple Pay en dispositivos compatibles con el terminal habilitado; verificar notificación autorizada, cancelación/rechazo y devolución. Las pruebas locales (`node --test test/redsys-wallets.test.js`) cubren parámetros firmados, selección de método, bloqueo y renderizado, pero no activación bancaria ni cobros reales.
 
 Documentación Redsys: [Google Pay](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-google-pay/) y [Apple Pay](https://pagosonline.redsys.es/desarrolladores-inicio/documentacion-otros-metodos-de-pago/otros-metodos-de-pago-apple-pay/).
+
+## NOTAS PERSONALES PARA BUILD
+
+##IOS
+Si no, se detecta automaticamente y tener corriendo:
+    npx expo start --dev-client, se han añadido scripts ahora vale:
+    npm run dev o npm run dev:clear
+    
+Para una build final:
+     ==> PARA DESARROLLO
+            npx eas-cli@latest build --platform ios --profile development   
+
+    ==> PARA PRODUCCION
+            echo $env:APP_VARIANT
+            echo $env:GOOGLE_IOS_CLIENT_ID
+            npx expo config --type public
+            npx eas-cli@latest build --platform ios --profile production    
+Para subirla a App Store Connect:
+            npx eas-cli@latest submit --platform ios     => aparecera en App Store Connect
+
+
+
+##ANDROID
+
+    ==> PARA DESARROLLO
+        cd D:\CFGS\development\dev\delivery\react-native
+        # 1. Seleccionar entorno DEV
+        $env:APP_VARIANT="development"
+        $env:GOOGLE_IOS_CLIENT_ID="42207435401-24td0lvmvr4gfkboab41hp9i4d35utgu.apps.googleusercontent.com"
+        # 2. Comprobar dependencias
+        npx expo-doctor
+        # 3. Comprobar configuración efectiva
+        npx expo config --type public
+        # 4. Compilar APK de desarrollo
+        npx eas-cli@latest build --platform android --profile development
+        # 5. Limpiar variables al terminar
+        Remove-Item Env:APP_VARIANT -ErrorAction SilentlyContinue
+        Remove-Item Env:GOOGLE_IOS_CLIENT_ID -ErrorAction SilentlyContinue
+            ==> SI COMPARTES WIFI CON EL MOVIL
+                npx expo start --dev-client --tunnel
+
+    ==> PARA PRODUCCION
+        Remove-Item Env:APP_VARIANT -ErrorAction SilentlyContinue
+        Remove-Item Env:GOOGLE_IOS_CLIENT_ID -ErrorAction SilentlyContinue
+        npx expo config --type public
+        npx eas-cli@latest build --platform android --profile production
