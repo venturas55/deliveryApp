@@ -1,5 +1,6 @@
 import { t } from "../i18n/index";
 import LanguageSettings from "../i18n/LanguageSettings";
+import AboutApp from "../AboutApp";
 import { useTheme } from "../shared/theme";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -631,6 +632,7 @@ export function Settings({ logout }) {
   return (
     <Page resource={resource}>
       <LanguageSettings />
+      <AboutApp />
       {resource.data && <RestaurantEditor restaurant={resource.data} />}
       <Button secondary title={t("Cerrar sesión")} onPress={logout} />
     </Page>

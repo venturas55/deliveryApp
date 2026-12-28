@@ -1,5 +1,6 @@
 import { t } from "./i18n/index";
 import LanguageSettings from "./i18n/LanguageSettings";
+import AboutApp from "./AboutApp";
 import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Text, View } from "react-native";
 import { api } from "./api";
@@ -138,6 +139,7 @@ export default function CustomerAccount({ profile, token, onUpdated, onLogout })
     {!!error && <Text accessibilityRole="alert" style={s.error}>{t(error)}</Text>}
     {!!saved && <Text accessibilityLiveRegion="polite" style={s.text}>{t(saved)}</Text>}
     <LanguageSettings />
+    <AboutApp />
     <Card>
       <Text style={s.heading}>{t("Foto de perfil")}</Text>
       <Text style={s.muted}>{t("JPG, PNG o WebP; máximo 5 MB.")}</Text>

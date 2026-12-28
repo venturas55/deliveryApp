@@ -1,4 +1,9 @@
 export default {
+  "Sobre la app": "About the app",
+  "Versión: {{v0}}": "Version: {{v0}}",
+  "No disponible": "Unavailable",
+  "Contactar al desarrollador": "Contact the developer",
+  "No se pudo abrir el correo. Escribe a {{v0}} desde tu aplicación de email.": "Could not open email. Write to {{v0}} from your email app.",
   "Hora solicitada": "Requested time", "Lo antes posible": "As soon as possible",
   "Programado": "Scheduled",
   "Hoy · Europe/Madrid": "Today · Europe/Madrid", "Europe/Madrid": "Europe/Madrid",
