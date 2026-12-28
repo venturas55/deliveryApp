@@ -44,6 +44,12 @@ export function safeNext(value,fallback="/"){
   if(typeof value!=="string"||!value.startsWith("/")||value.startsWith("//")||value.includes("\\")||/[\r\n]/.test(value))return fallback;
   return value;
 }
+// Browsers silently drop cookies over 4 KB, and the cart with them.
+function cartToken(data,expiresIn){
+  const token=jwt.sign(data,process.env.JWT_SECRET,{expiresIn});
+  if(token.length>3900)throw httpError(400,"El pedido tiene demasiados artículos distintos. Confírmalo y haz otro con el resto.");
+  return token;
+}
 export function readCart(req){
   const value=readToken(req.cookies.customer_cart);
   return value?.purpose==="cart"&&Array.isArray(value.items)?value.items:[];
@@ -54,7 +60,7 @@ export function readCartPromo(req){
 }
 export function writeCart(res,items,promoCode=""){
   if(!items.length)return res.clearCookie("customer_cart",cookieOptions());
-  res.cookie("customer_cart",jwt.sign({purpose:"cart",items,promoCode},process.env.JWT_SECRET,{expiresIn:"7d"}),{...cookieOptions(),maxAge:7*24*60*60*1000});
+  res.cookie("customer_cart",cartToken({purpose:"cart",items,promoCode},"7d"),{...cookieOptions(),maxAge:7*24*60*60*1000});
 }
 export function readAdminOrderCart(req){
   const value=readToken(req.cookies.admin_order_cart);
@@ -62,7 +68,7 @@ export function readAdminOrderCart(req){
 }
 export function writeAdminOrderCart(res,items){
   if(!items.length)return res.clearCookie("admin_order_cart",cookieOptions());
-  res.cookie("admin_order_cart",jwt.sign({purpose:"admin_order_cart",items},process.env.JWT_SECRET,{expiresIn:"2h"}),{...cookieOptions(),maxAge:2*60*60*1000});
+  res.cookie("admin_order_cart",cartToken({purpose:"admin_order_cart",items},"2h"),{...cookieOptions(),maxAge:2*60*60*1000});
 }
 
 export function validateCsrf(req, res, next) {

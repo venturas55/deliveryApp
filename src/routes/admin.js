@@ -1,3 +1,6 @@
+import { openingStatus } from "../services/opening-hours.js";
+import { pauseOrders } from "../services/opening-settings.js";
+import { getRestaurant } from "../services/restaurants.js";
 import { restaurantLogoUpload } from "../services/restaurant-logo-upload.js";
 import { searchAddresses } from "../services/geocoding.js";
 import { rateLimit } from "express-rate-limit";
@@ -100,26 +103,7 @@ adminApiRoutes.get("/restaurant", async (req, res) =>
   res.json(await mobile.restaurant(req)),
 );
 adminApiRoutes.patch("/restaurant", restaurantLogoUpload, async (req, res) => {
-  console.log("=== ACTUALIZACIÓN RESTAURANTE ===");
-  console.log("Content-Type:", req.headers["content-type"]);
-  console.log("Campos recibidos:", Object.keys(req.body || {}));
-  console.log(
-    "Archivo recibido:",
-    req.file
-      ? {
-          fieldname: req.file.fieldname,
-          originalname: req.file.originalname,
-          mimetype: req.file.mimetype,
-          size: req.file.size,
-        }
-      : null,
-  );
-
-  const result = await mobile.updateRestaurant(req);
-
-  console.log("Logo URL guardada:", result?.logo_url);
-
-  res.json(result);
+  res.json(await mobile.updateRestaurant(req));
 });
 adminApiRoutes.get("/order-notifications", async (req, res) => {
   const { afterId, since } = req.query;
@@ -143,6 +127,31 @@ adminApiRoutes.post("/orders", async (req, res) =>
 );
 adminApiRoutes.post("/orders/:id/mark-paid", async (req, res) =>
   res.json(await operations.markOrderPaid(req)),
+);
+adminApiRoutes.post("/orders/:id/collect-on-delivery", async (req, res) =>
+  res.json(await operations.collectOnDelivery(req)),
+);
+adminApiRoutes.get("/opening", async (req, res) =>
+  res.json(openingStatus(await getRestaurant(req.user.restaurant_id))),
+);
+adminApiRoutes.post("/opening/pause", async (req, res) => {
+  await pauseOrders(req.user.restaurant_id, req.body?.time);
+  res.json(openingStatus(await getRestaurant(req.user.restaurant_id)));
+});
+adminApiRoutes.get("/couriers", async (req, res) =>
+  res.json({ mode: await operations.adminDeliveryMode(req), couriers: await operations.adminCouriers(req) }),
+);
+adminApiRoutes.post("/orders/:id/estimate", async (req, res) =>
+  res.json(await operations.estimateOrder(req)),
+);
+adminApiRoutes.post("/orders/:id/courier", async (req, res) =>
+  res.json(await operations.assignOrderCourier(req)),
+);
+adminApiRoutes.delete("/orders/:id/courier", async (req, res) =>
+  res.json(await operations.unassignOrderCourier(req)),
+);
+adminApiRoutes.post("/orders/:id/delivery/cancel", async (req, res) =>
+  res.json(await operations.cancelDelivery(req)),
 );
 adminApiRoutes.get("/me", (req, res) => res.json(req.user));
 adminApiRoutes.get("/products", async (req, res) =>

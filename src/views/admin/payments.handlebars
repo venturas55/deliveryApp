@@ -1,0 +1,66 @@
+<section class="providers-page section-page admin-page">
+  <div class="providers-heading admin-page-header">
+    <div>
+      <p class="eyebrow">COBROS</p>
+      <h1>Pagos</h1>
+      <p class="providers-lede">Elige con qué banco cobras los pedidos con tarjeta. El cambio afecta a los pagos nuevos; las devoluciones se hacen siempre en la pasarela donde se cobró.</p>
+    </div>
+    <div class="providers-lock"><span aria-hidden="true">●</span><span>Claves cifradas</span></div>
+  </div>
+  {{#if saved}}<p class="notice" role="status">Cambios guardados.</p>{{/if}}
+
+  {{#each gateways}}
+  <section class="provider-panel is-active payment-gateway" aria-labelledby="gateway-{{gateway}}">
+    <div class="provider-panel-header">
+      <div>
+        <p class="provider-kicker">{{#if active}}EN USO{{else}}DISPONIBLE{{/if}}</p>
+        <h2 id="gateway-{{gateway}}">{{name}}</h2>
+      </div>
+      <div class="provider-state-group">
+        <span class="state-pill{{#if active}} is-active{{/if}}"><span aria-hidden="true"></span>{{#if active}}Cobra los pedidos{{else}}Sin usar{{/if}}</span>
+        <span class="credential-state"><span aria-hidden="true">{{#if configured}}✓{{else}}!{{/if}}</span>{{#if configured}}Datos guardados{{else}}Faltan datos{{/if}}</span>
+      </div>
+    </div>
+
+    {{#if active}}{{#if (eq environment "test")}}<div class="provider-alert"><strong>Entorno de pruebas</strong><span>No se cobra dinero real a los clientes.</span></div>{{/if}}{{/if}}
+    {{#if fromServer}}<p class="field-hint">Usa la configuración que ya tiene el servidor. Solo tienes que rellenar este formulario si quieres cambiarla desde aquí.</p>{{/if}}
+
+    {{#unless active}}
+      {{#if configured}}
+      <form class="payment-gateway-activate" method="post" action="/admin/payments/{{gateway}}/activate" data-confirm="A partir de ahora los pagos con tarjeta se harán con {{name}}{{#if (eq environment "test")}} en el entorno de pruebas, sin cobrar dinero real{{/if}}. ¿Quieres continuar?">{{> csrf}}<button class="button-primary" type="submit">Cobrar con {{name}}</button></form>
+      {{/if}}
+    {{/unless}}
+
+    <form class="provider-form" method="post" action="/admin/payments/{{gateway}}">
+      {{> csrf}}
+      <div class="provider-form-grid">
+        <fieldset class="provider-section">
+          <legend>Datos del comercio</legend>
+          {{#if (eq gateway "redsys")}}
+          <label>Código de comercio (FUC)<input name="merchantCode" value="{{settings.merchantCode}}" inputmode="numeric" maxlength="9" required></label>
+          <label>Terminal<input name="terminal" value="{{settings.terminal}}" inputmode="numeric" maxlength="3" placeholder="001" required></label>
+          {{else}}
+          <label>MerchantID<input name="merchantId" value="{{settings.merchantId}}" inputmode="numeric" maxlength="9" required></label>
+          <label>AcquirerBIN<input name="acquirerBin" value="{{settings.acquirerBin}}" inputmode="numeric" maxlength="10" required></label>
+          <label>TerminalID<input name="terminalId" value="{{settings.terminalId}}" inputmode="numeric" maxlength="8" required></label>
+          {{/if}}
+        </fieldset>
+        <fieldset class="provider-section">
+          <legend>Entorno y clave</legend>
+          <label>Entorno<select name="environment"><option value="test"{{#if (eq environment "test")}} selected{{/if}}>Pruebas</option><option value="live"{{#if (eq environment "live")}} selected{{/if}}>Real</option></select></label>
+          <label>Clave secreta<input name="secretKey" type="password" autocomplete="new-password" maxlength="200" placeholder="{{#if configured}}Déjala vacía para conservar la actual{{else}}Te la da el banco{{/if}}"></label>
+          {{#if (eq gateway "cecabank")}}<p class="field-hint">Pide a tu banco la clave HMAC de 32 caracteres. Las antiguas de 8 caracteres dejan de ser válidas al terminar 2026.</p>{{/if}}
+        </fieldset>
+      </div>
+      <fieldset class="provider-section provider-security">
+        <legend>Aviso de pago del banco</legend>
+        {{#if notificationUrl}}
+        <p class="field-hint">{{#if (eq gateway "cecabank")}}Copia esta dirección en el panel de Cecabank, en «Comunicación on-line», y activa la respuesta obligatoria del comercio. Sin ella los pedidos no constarán como pagados.{{else}}Se envía en cada pago. No necesitas copiarla en ningún sitio.{{/if}}</p>
+        <code>{{notificationUrl}}</code>
+        {{else}}<p class="field-hint">Falta configurar la dirección pública de la web (PUBLIC_URL) en el servidor.</p>{{/if}}
+      </fieldset>
+      <div class="provider-actions"><button class="button-primary" type="submit">Guardar datos de {{name}}</button></div>
+    </form>
+  </section>
+  {{/each}}
+</section>

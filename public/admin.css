@@ -2277,3 +2277,56 @@ html[data-theme="dark"] .orders-native .orders-native-payment--failed { color: #
   .orders-native-toolbar { align-items: flex-start; }
   .orders-native-payment { flex-wrap: wrap; }
 }
+
+/* Pagos y zonas: varios paneles visibles a la vez. */
+.payment-gateway { margin-bottom: 1.25rem; }
+.payment-gateway-activate { margin: 0 0 1rem; }
+.payment-gateway-activate button { width: auto; }
+.payment-gateway .toggle-row { position: relative; }
+.payment-gateway code { overflow-wrap: anywhere; }
+.payment-gateway textarea { width: 100%; box-sizing: border-box; font: inherit; font-weight: 400; }
+.delivery-mode label { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.45rem 0; }
+.delivery-mode input { width: auto; min-height: 0; margin: 0.25rem 0 0; }
+.delivery-mode small { display: block; font-weight: 400; }
+.courier-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
+.courier-actions button { width: auto; }
+.delivery-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; margin: 1rem 0; }
+.delivery-choice h3 { margin: 0 0 0.5rem; }
+.delivery-choice summary { padding: 0.6rem 0; cursor: pointer; font-weight: 600; }
+.courier-assign { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem; margin-bottom: 0.6rem; }
+.orders-native .orders-native-card { position: relative; align-items: stretch; justify-content: flex-start; }
+.orders-native-link { color: inherit; text-decoration: none; }
+.orders-native-link::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
+.orders-native-link:focus-visible { outline: none; }
+.orders-native-link:focus-visible::after { outline: 3px solid var(--admin-green); outline-offset: 3px; }
+.orders-native-items { margin: 0; padding: 0; list-style: none; line-height: 1.5; overflow-wrap: anywhere; }
+.orders-native-unpaid { margin: 0; padding: .65rem .8rem; border-radius: 10px; background: #fef3c7; color: #78350f; font-size: .9rem; }
+.next-step { position: relative; z-index: 1; display: grid; gap: .5rem; margin: auto 0 0; }
+.next-step > div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.next-step button { flex: 1; width: auto; min-height: 46px; margin: 0; white-space: nowrap; }
+.next-step > span { font-size: .9rem; }
+.next-step .is-secondary { flex: 0 1 auto; background: transparent; color: var(--admin-text); border: 1px solid var(--admin-border); }
+.order-reject { margin: 1.5rem 0; padding-top: 1rem; border-top: 1px solid var(--admin-border); }
+.order-reject summary { padding: .6rem 0; cursor: pointer; color: var(--admin-danger); font-weight: 600; }
+.order-reject label { display: block; margin: .6rem 0; }
+.orders-opening { margin: 0 0 1rem; color: var(--admin-muted); font-size: .9rem; }
+.orders-opening.is-closed { padding: .75rem 1rem; border-radius: 10px; background: #fef3c7; color: #78350f; }
+.orders-opening.is-closed a { color: inherit; font-weight: 700; }
+.pause-orders, .closed-day { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; margin: .5rem 0; }
+.pause-orders button, .closed-day button { width: auto; margin: 0; }
+.closed-day span { flex: 0 1 280px; align-self: center; }
+.hours-day { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; margin: 0; padding: .6rem 0; border: 0; border-top: 1px solid var(--admin-border); }
+.hours-day legend { float: left; width: 6.5rem; padding: 0; font-weight: 600; }
+.hours-day div { display: flex; align-items: center; gap: .5rem; }
+.hours-day input { width: 8rem; margin: 0; }
+.hours-copy { width: auto; }
+.product-options-editor { margin: 1rem 0; }
+.product-options-editor summary { padding: .7rem 0; cursor: pointer; font-weight: 600; }
+.product-allergens { margin: 1rem 0; padding: 0; border: 0; }
+.product-allergens > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .35rem .8rem; margin: .6rem 0; }
+.product-allergens > div label { display: flex; align-items: center; gap: .5rem; min-height: 32px; }
+.option-group { display: grid; gap: .25rem; margin: .6rem 0; padding: 0; border: 0; }
+.option-group legend { padding: 0; font-weight: 600; }
+.option-group label { display: flex; align-items: center; gap: .6rem; min-height: 36px; margin: 0; }
+.option-group input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; }
+.option-group span { flex: 1; }

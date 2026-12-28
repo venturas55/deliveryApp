@@ -51,6 +51,21 @@ function detailsFrom(update,previous,pickupCode,deliveryCode){
   return details;
 }
 
+// Uber fills the undeliverable fields only once the courier has had the order.
+function leftRestaurant(data,details){
+  return data.pickup?.status==="completed"||!!data.undeliverable_action||!!data.undeliverable_reason||!!data.related_deliveries?.length||!!details.returnDeliveryId;
+}
+
+// The order goes back to ready, so it can go with another courier or be cancelled and refunded. Caller holds the row lock.
+export async function releaseDelivery(connection,order,extra={}){
+  // New codes on the next request: Uber treats a repeated key as the same delivery.
+  await connection.query(`UPDATE orders SET status='ready',provider=NULL,provider_order_id=NULL,provider_status=NULL,delivery_details_json=NULL,
+    delivery_event_ms=0,pickup_verification_code=NULL,delivery_verification_code=NULL WHERE id=?`,[order.id]);
+  // Late notifications of this delivery are recognised by this event.
+  await connection.query("INSERT INTO order_events(order_id,event_type,payload_json,provider_event_id) VALUES(?,?,?,?)",
+    [order.id,"delivery.released",JSON.stringify({provider:"uber",providerOrderId:order.provider_order_id,from:order.status,status:"ready",...extra}),`released:${order.provider_order_id}`]);
+}
+
 // Caller holds the order row lock. Receipt and state update share its transaction.
 export async function applyDeliveryUpdate(connection,order,update,{source="webhook"}={}){
   if(update.providerOrderId!==order.provider_order_id)throw new Error("El reparto recibido no coincide con el pedido");
@@ -62,6 +77,10 @@ export async function applyDeliveryUpdate(connection,order,update,{source="webho
   const terminal=["delivered","cancelled"].includes(order.status);
   const backwards=(ranks[update.status]??0)<(ranks[order.status]??0)||(terminal&&order.status!==update.status)||(order.provider_status==="returned"&&update.providerStatus!=="returned")||(order.provider_status==="dropoff"&&update.providerStatus==="pickup_complete");
   const stale=update.eventMs>0&&update.eventMs<oldMs,ignored=backwards||stale;
+  if(!ignored&&order.provider==="uber"&&update.providerStatus==="canceled"&&["delivery_requested","courier_assigned"].includes(order.status)&&!leftRestaurant(update.data,previous)){
+    await releaseDelivery(connection,order,{by:"uber",reason:"Cancelado por Uber",eventId:update.eventId,raw:update.raw});
+    return {ok:true,ignored:false,released:true};
+  }
   if(!ignored){
     const details=detailsFrom(update,previous,order.pickup_verification_code,order.delivery_verification_code);
     if(source==="sync")details.syncedAt=new Date().toISOString();

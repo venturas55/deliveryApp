@@ -15,9 +15,16 @@ test("customer order payment: ownership, locked retries, signed amount and payme
   const original=pool.getConnection;
   let order={id:42,customer_id:"7",status:"delivered",payment_method:"cash",payment_status:"pending",total_cents:2345,redsys_order:null};
   let writes=0,commits=0,rollbacks=0;
+  const attempts=[];
   const connection={beginTransaction:async()=>{},commit:async()=>{commits++;},rollback:async()=>{rollbacks++;},release:()=>{},
     query:async(sql,params)=>{
       if(sql.includes("FROM customers WHERE id=?"))return [{id:params[0]}];
+      if(sql.includes("FROM payment_gateways"))return []; // Falls back to the REDSYS_* variables.
+      if(sql.includes("FROM payment_attempts"))return attempts.filter(item=>item.reference===params[2]);
+      if(sql.startsWith("INSERT INTO payment_attempts")){
+        attempts.push({environment:params[2],reference:params[3],status:"pending"});
+        return {affectedRows:1};
+      }
       if(sql.startsWith("SELECT")){
         assert.match(sql,/customer_id=\?/);
         return String(params[1])===String(order.customer_id)?[{...order}]:[];
@@ -65,12 +72,14 @@ test("customer order payment: ownership, locked retries, signed amount and payme
     await assert.rejects(startCustomerOrderPayment(req),e=>e.status===409);
     order.status="new";order.payment_status="failed";
     assert.equal(canPayOrder(order),true);
+    await startCustomerOrderPayment(req);
+    assert.notEqual(order.redsys_order,reference,"a rejected payment needs a new reference");
     const before=writes;
     process.env.PUBLIC_URL="https://example.com/wrong-path";
     await assert.rejects(startCustomerOrderPayment(req),e=>e.status===503);
     assert.equal(writes,before);
     assert.ok(rollbacks>=7);
-    assert.match(paymentForm({endpoint:'https://example.com/"<',signatureVersion:"v",merchantParameters:"p",signature:"s"}),/&quot;&lt;/);
+    assert.match(paymentForm({endpoint:'https://example.com/"<',fields:[["a","b"]]}),/&quot;&lt;/);
     assert.equal(canPayOrder({...order,total_cents:0}),false);
     process.env.PUBLIC_URL=env.PUBLIC_URL;
     const app=express();app.use(express.json());app.use("/api",clientApiRoutes);app.use(paymentRoutes);

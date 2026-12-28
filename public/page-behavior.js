@@ -27,9 +27,18 @@ document.addEventListener("submit",event=>{
   if(submitting){event.preventDefault();return;}
   submitting=true;
 });
+const copyHours=document.querySelector("[data-copy-hours]");
+if(copyHours){
+  copyHours.hidden=false;
+  copyHours.addEventListener("click",()=>{
+    for(const part of ["from1","to1","from2","to2"])for(let day=0;day<7;day++)
+      copyHours.form.elements[`d${day}_${part}`].value=copyHours.form.elements[`d1_${part}`].value;
+    dirty=true;
+  });
+}
 let refreshingOrders=false;
 if(document.body.dataset.refresh)setInterval(async()=>{
-  if(dirty||submitting||document.hidden||document.activeElement?.closest("form"))return;
+  if(dirty||submitting||document.hidden||document.querySelector("details[data-hold-refresh][open]")||document.activeElement?.closest("form"))return;
   if(document.querySelector("[data-orders-filter]")){
     if(refreshingOrders)return;
     refreshingOrders=true;

@@ -18,22 +18,18 @@ function base64UrlEncode(data) {
     .replace(/=+$/g, "");
 }
 
-function getConfig() {
+export function redsysEnvConfig() {
   const merchantCode = process.env.REDSYS_MERCHANT_CODE;
 
   const terminal = process.env.REDSYS_TERMINAL || "001";
 
   const secretKey = process.env.REDSYS_SECRET_KEY;
 
-  if (!merchantCode) {
-    throw new Error("REDSYS_MERCHANT_CODE no configurado");
-  }
-
-  if (!secretKey) {
-    throw new Error("REDSYS_SECRET_KEY no configurado");
-  }
+  if (!merchantCode || !secretKey) return null;
 
   return {
+    gateway: "redsys",
+    environment: process.env.REDSYS_ENV === "live" ? "live" : "test",
     merchantCode,
     terminal,
     secretKey,
@@ -138,9 +134,11 @@ export function createRedsysPayment({
   urlOk,
   urlKo,
   wallet = false,
+  config = redsysEnvConfig(),
 }) {
   if (wallet) resolveRedsysCheckoutMethod("wallet");
-  const { merchantCode, terminal, secretKey } = getConfig();
+  if (!config) throw new Error("Redsys no configurado");
+  const { merchantCode, terminal, secretKey } = config;
 
   const parameters = {
     DS_MERCHANT_AMOUNT: String(amountCents),
@@ -171,7 +169,7 @@ export function createRedsysPayment({
     secretKey,
   );
 
-  const endpoint = process.env.REDSYS_ENV === "live" ? LIVE_URL : TEST_URL;
+  const endpoint = config.environment === "live" ? LIVE_URL : TEST_URL;
 
   return {
     endpoint,
@@ -211,10 +209,21 @@ function signaturesEqual(a, b) {
   }
 }
 
+// Unverified: only use it to find which restaurant's key must check the signature.
+export function readRedsysReference(merchantParameters) {
+  try {
+    const parameters = JSON.parse(base64UrlDecode(merchantParameters).toString("utf8"));
+    return String(parameters.Ds_Order ?? parameters.DS_ORDER ?? "");
+  } catch {
+    return "";
+  }
+}
+
 export function verifyRedsysNotification({
   merchantParameters,
   signature,
   signatureVersion,
+  config = redsysEnvConfig(),
 }) {
 
   if (signatureVersion !== "HMAC_SHA512_V2") {
@@ -244,7 +253,7 @@ export function verifyRedsysNotification({
     );
   }
 
-  const { secretKey } = getConfig();
+  const { secretKey } = config;
 
   /*
    * IMPORTANTE:
@@ -270,13 +279,14 @@ export function verifyRedsysNotification({
 
 export async function refundRedsysPayment({
   order,
-  amountCents
+  amountCents,
+  config
 }) {
   const {
     merchantCode,
     terminal,
     secretKey
-  } = getConfig();
+  } = config;
 
   const parameters = {
     DS_MERCHANT_ORDER: String(order),
@@ -297,12 +307,13 @@ export async function refundRedsysPayment({
   );
 
   const endpoint =
-    process.env.REDSYS_ENV === "live"
+    config.environment === "live"
       ? LIVE_REST_URL
       : TEST_REST_URL;
 
   const response = await fetch(endpoint, {
     method: "POST",
+    signal: AbortSignal.timeout(20000),
 
     headers: {
       "Content-Type": "application/json"
@@ -339,7 +350,8 @@ export async function refundRedsysPayment({
   const verification = verifyRedsysNotification({
     signatureVersion: data.Ds_SignatureVersion,
     merchantParameters: data.Ds_MerchantParameters,
-    signature: data.Ds_Signature
+    signature: data.Ds_Signature,
+    config
   });
 
   if (!verification.valid) {

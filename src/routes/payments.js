@@ -1,22 +1,23 @@
 import { Router } from "express";
-import {
-  createRedsysPayment,
-  verifyRedsysNotification,
-} from "../services/redsys.js";
-
-import * as payments from "../controllers/redsys-payments.js";
-import {query} from "../db.js";
-import {canPayOrder,isCustomerAppScheme,orderPayment,paymentForm,verifyPaymentTicket} from "../services/customer-order-payment.js";
-import {httpError} from "../services/http-error.js";
+import * as payments from "../controllers/payments.js";
+import { query } from "../db.js";
+import { CECABANK_ACCEPT, CECABANK_REJECT } from "../services/cecabank.js";
+import { canPayOrder, isCustomerAppScheme, orderPayment, paymentForm, verifyPaymentTicket } from "../services/customer-order-payment.js";
+import { getPaymentConfig } from "../services/payment-config.js";
+import { httpError } from "../services/http-error.js";
+import { readToken } from "../services/web-session.js";
 
 const router = Router();
-router.get("/payment/redsys/order",async(req,res)=>{
-  res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
-  const ticket=verifyPaymentTicket(req.query.ticket);
-  const [order]=await query("SELECT * FROM orders WHERE id=? AND customer_id=?",[ticket.orderId,ticket.customerId]);
-  if(!order||order.redsys_order!==ticket.reference||order.payment_method!=="online"||!canPayOrder(order))
-    throw httpError(409,"Este pedido ya no admite pago. Consulta su estado en la app.");
-  res.type("html").send(paymentForm(orderPayment(order,ticket.appScheme)));
+// The Redsys path keeps working for payment links that were already issued.
+router.get(["/payment/order", "/payment/redsys/order"], async (req, res) => {
+  res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+  const ticket = verifyPaymentTicket(req.query.ticket);
+  const [order] = await query("SELECT * FROM orders WHERE id=? AND customer_id=?", [ticket.orderId, ticket.customerId]);
+  if (!order || order.redsys_order !== ticket.reference || order.payment_method !== "online" || !canPayOrder(order))
+    throw httpError(409, "Este pedido ya no admite pago. Consulta su estado en la app.");
+  const config = await getPaymentConfig(order.restaurant_id, order.payment_gateway || "redsys");
+  if (!config) throw httpError(503, "El pago con tarjeta no está disponible ahora mismo.");
+  res.type("html").send(paymentForm(orderPayment(order, ticket.appScheme, config)));
 });
 
 function escapeHtml(value) {
@@ -27,113 +28,43 @@ function escapeHtml(value) {
     .replaceAll(">", "&gt;");
 }
 
-router.get("/payment/redsys/test", (req, res, next) => {
-  try {
-    const publicUrl = process.env.PUBLIC_URL;
+// The browser return proves nothing: only the signed notification marks an order as paid.
+async function confirmedPayment(req, orderId) {
+  const customer = readToken(req.cookies?.customer_session);
+  if (customer?.role !== "customer") return false;
+  const [order] = await query("SELECT payment_status FROM orders WHERE id=? AND customer_id=?", [orderId, customer.sub]);
+  return order?.payment_status === "paid";
+}
 
-    if (!publicUrl) {
-      throw new Error("PUBLIC_URL no configurado");
-    }
-
-    /*
-     * Número temporal para la prueba.
-     * Empieza por cuatro dígitos.
-     */
-    const order = Date.now().toString().slice(-12);
-
-    const payment = createRedsysPayment({
-      order,
-      amountCents: 100,
-
-      merchantUrl: `${publicUrl}/payment/redsys/notification`,
-
-      urlOk: `${publicUrl}/payment/redsys/success`,
-
-      urlKo: `${publicUrl}/payment/redsys/error`,
-    });
-
-    res.type("html").send(`
-      <!doctype html>
-      <html lang="es">
-      <head>
-        <meta charset="utf-8">
-        <title>Conectando con Redsys</title>
-      </head>
-
-      <body>
-
-        <p>Conectando con la pasarela de pago...</p>
-
-        <form
-          id="redsysForm"
-          action="${escapeHtml(payment.endpoint)}"
-          method="POST"
-        >
-          <input
-            type="hidden"
-            name="Ds_SignatureVersion"
-            value="${escapeHtml(payment.signatureVersion)}"
-          >
-
-          <input
-            type="hidden"
-            name="Ds_MerchantParameters"
-            value="${escapeHtml(payment.merchantParameters)}"
-          >
-
-          <input
-            type="hidden"
-            name="Ds_Signature"
-            value="${escapeHtml(payment.signature)}"
-          >
-
-          <noscript>
-            <button type="submit">
-              Continuar al pago
-            </button>
-          </noscript>
-        </form>
-
-        <script>
-          document
-            .getElementById("redsysForm")
-            .submit();
-        </script>
-
-      </body>
-      </html>
-    `);
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.get("/payment/redsys/success", (req, res) => {
+async function paymentReturn(req, res, failed) {
   const orderId = typeof req.query.order === "string" && /^\d+$/.test(req.query.order)
     ? req.query.order
     : null;
-  if (!orderId) {
-    return res.redirect("/");
-  }
+  if (!orderId) return res.redirect(303, "/");
   const appScheme = typeof req.query.appScheme === "string" &&
     isCustomerAppScheme(req.query.appScheme) ? req.query.appScheme : null;
   const trackingUrl = `/tracking?id=${encodeURIComponent(orderId)}`;
   const appReturnUrl = appScheme
     ? `${appScheme}://payment/return?order=${encodeURIComponent(orderId)}`
     : null;
+  const view = failed
+    ? { state: "failed", icon: "!", title: "El pago no se ha completado", text: "Tu pedido está guardado, pero el restaurante no lo preparará hasta que esté pagado. Puedes volver a intentarlo.", link: "Volver a intentarlo" }
+    : await confirmedPayment(req, orderId)
+      ? { state: "paid", icon: "✓", title: "Pago recibido", text: "Hemos recibido tu pago correctamente.", link: "Ver mi pedido ahora" }
+      : { state: "pending", icon: "…", title: "Estamos confirmando tu pago", text: "El banco nos lo confirmará en unos segundos. Verás el resultado en tu pedido.", link: "Ver mi pedido ahora" };
 
-  res.send(`
+  res.set("Cache-Control", "no-store").send(`
     <!DOCTYPE html>
     <html lang="es">
     <head>
       <meta charset="UTF-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-      <title>Pago completado</title>
+      <title>${view.title}</title>
 
       ${appReturnUrl
         ? `<meta http-equiv="refresh" content="0;url=${escapeHtml(appReturnUrl)}">`
-        : `<meta http-equiv="refresh" content="5;url=${trackingUrl}">`}
+        : failed ? "" : `<meta http-equiv="refresh" content="5;url=${trackingUrl}">`}
 
       <style>
         * {
@@ -176,6 +107,16 @@ router.get("/payment/redsys/success", (req, res) => {
           font-weight: bold;
         }
 
+        .payment-success--pending .payment-success__icon {
+          background: #fef3c7;
+          color: #92400e;
+        }
+
+        .payment-success--failed .payment-success__icon {
+          background: #fee2e2;
+          color: #991b1b;
+        }
+
         h1 {
           margin: 0 0 12px;
           font-size: 28px;
@@ -201,31 +142,25 @@ router.get("/payment/redsys/success", (req, res) => {
 
     <body>
 
-      <main class="payment-success">
+      <main class="payment-success payment-success--${view.state}">
 
-        <div class="payment-success__icon">
-          ✓
+        <div class="payment-success__icon" aria-hidden="true">
+          ${view.icon}
         </div>
 
-        <h1>Pago realizado correctamente</h1>
+        <h1>${view.title}</h1>
 
-        <p>
-          Hemos recibido correctamente tu pago.
-        </p>
+        <p>${view.text}</p>
 
         <p>Pedido <strong>#${escapeHtml(orderId)}</strong></p>
 
-        <p class="redirect">
-          ${appReturnUrl
-            ? "Volviendo a la app..."
-            : "En 5 segundos te llevaremos a tu pedido."}
-        </p>
+        ${appReturnUrl || failed ? "" : `<p class="redirect">En 5 segundos te llevaremos a tu pedido.</p>`}
 
         <p>
           ${appReturnUrl
             ? `<a href="${escapeHtml(appReturnUrl)}">Volver a la app ahora</a>
                · <a href="${trackingUrl}">Ver mi pedido en la web</a>`
-            : `<a href="${trackingUrl}">Ver mi pedido ahora</a>`}
+            : `<a href="${trackingUrl}">${view.link}</a>`}
         </p>
 
       </main>
@@ -236,66 +171,36 @@ router.get("/payment/redsys/success", (req, res) => {
     </body>
     </html>
   `);
-});
+}
 
-router.get("/payment/redsys/error", (req, res) => {
-  res.status(400).send(`
-    <h1>Pago no completado</h1>
-    <p>Redsys ha devuelto el navegador a la URL KO.</p>
-  `);
-});
+// The bank may send the browser back with GET or POST.
+for (const gateway of ["redsys", "cecabank"]) {
+  router.all(`/payment/${gateway}/success`, (req, res) => paymentReturn(req, res, false));
+  router.all(`/payment/${gateway}/error`, (req, res) => paymentReturn(req, res, true));
+}
 
 router.post("/payment/redsys/notification", async (req, res) => {
   try {
-    const { Ds_SignatureVersion, Ds_MerchantParameters, Ds_Signature } =
-      req.body;
-
-    const result = verifyRedsysNotification({
-      signatureVersion: Ds_SignatureVersion,
-      merchantParameters: Ds_MerchantParameters,
-      signature: Ds_Signature,
-    });
-
-    if (!result.valid) {
-      console.error("REDSYS: firma de notificación NO válida");
-
-      return res.sendStatus(400);
-    }
-
-    const p = result.parameters;
-
-    const redsysOrder = p.Ds_Order ?? p.DS_ORDER;
-
-    const amount = p.Ds_Amount ?? p.DS_AMOUNT;
-
-    const currency = p.Ds_Currency ?? p.DS_CURRENCY;
-
-    const response = p.Ds_Response ?? p.DS_RESPONSE;
-
-    const authorizationCode =
-      p.Ds_AuthorisationCode ?? p.Ds_AuthorizationCode ?? null;
-
-    const paymentResult = await payments.processRedsysNotification({
-      redsysOrder,
-      amountCents: amount,
-      currency,
-      response,
-      authorizationCode,
-    });
-
-    console.log("=== REDSYS ===");
-    console.log("Pedido Redsys:", redsysOrder);
-    console.log("Pedido DB:", paymentResult.orderId);
-    console.log("Importe:", amount);
-    console.log("Respuesta:", response);
-    console.log("Firma: VALIDA");
-    console.log("Pago:", paymentResult.paid ? "AUTORIZADO" : "NO AUTORIZADO");
-
+    const result = await payments.processRedsysNotification(req.body);
+    console.log("Notificación Redsys:", { pedido: String(result.orderId), pagado: result.paid });
     return res.sendStatus(200);
   } catch (error) {
-    console.error("Error procesando notificación Redsys:", error);
+    console.error("Error procesando notificación Redsys:", error.message);
+    return res.sendStatus(error.status || 500);
+  }
+});
 
-    return res.sendStatus(400);
+router.post("/payment/cecabank/notification", async (req, res) => {
+  res.type("text/plain");
+  try {
+    const result = await payments.processCecabankNotification(req.body);
+    console.log("Notificación Cecabank:", { pedido: String(result.orderId), pagado: result.paid });
+    // Rejecting makes Cecabank annul the operation instead of charging the customer.
+    return res.send(result.rejected ? CECABANK_REJECT : CECABANK_ACCEPT);
+  } catch (error) {
+    console.error("Error procesando notificación Cecabank:", error.message);
+    // No accept answer: Cecabank annuls what the shop could not register.
+    return res.status(error.status || 500).send(CECABANK_REJECT);
   }
 });
 

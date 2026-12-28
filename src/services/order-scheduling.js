@@ -12,6 +12,11 @@ function day(date) {
   const p = parts(date);
   return `${p.year}-${p.month}-${p.day}`;
 }
+export const localDay = day;
+export function localMinutes(date) {
+  const p = parts(date);
+  return Number(p.hour) * 60 + Number(p.minute);
+}
 export function orderTimeSlots(now = new Date()) {
   const today = day(now), slots = [];
   const interval = 15 * 60 * 1000;
@@ -22,11 +27,11 @@ export function orderTimeSlots(now = new Date()) {
   }
   return slots;
 }
-export function parseOrderSchedule(body, now = new Date()) {
+export function parseOrderSchedule(body, now = new Date(), slots = orderTimeSlots(now)) {
   const mode = body.timing_mode ?? (body.scheduled_for ? "scheduled" : "asap");
   if (mode === "asap") return null;
   if (mode !== "scheduled" || typeof body.scheduled_for !== "string" ||
-    !orderTimeSlots(now).some(slot => slot.value === body.scheduled_for))
+    !slots.some(slot => slot.value === body.scheduled_for))
     throw httpError(400, "Selecciona una hora futura de hoy en intervalos de 15 minutos.");
   // Store UTC without depending on the database session or host timezone.
   return body.scheduled_for.slice(0, 19).replace("T", " ");
@@ -36,6 +41,11 @@ export function scheduleLabel(value) {
   const date = new Date(value);
   const p = parts(date);
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
+}
+export function timeLabel(value) {
+  if (!value) return null;
+  const p = parts(new Date(value));
+  return `${p.hour}:${p.minute}`;
 }
 export function orderSchedule(order) {
   return {

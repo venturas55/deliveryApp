@@ -15,7 +15,7 @@ test("text-only email escapes HTML and preserves line breaks", () => {
 test("flyer is embedded as CID MIME part using supplied transport", async () => {
   const transport = createTransport({ streamTransport: true, buffer: true });
   const content = customerEmailContent("Oferta", { mimetype: "image/png", buffer: png }, "https://restaurant.example");
-  assert.match(content.html, /<a href="https:\/\/restaurant\.example\/"[^>]*><img[^>]*><\/a>/);
+  assert.match(content.html, /<a href="https:\/\/restaurant\.example\/"[^>]*>\s*<img[^>]*>\s*<\/a>/);
   const result = await sendEmail({ from: "admin@example.com", to: "customer@example.com", subject: "Promoción", ...content }, transport);
   const mime = result.message.toString();
   assert.match(mime, /Content-Type: multipart\/related/);

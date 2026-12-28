@@ -14,6 +14,7 @@ test("ADMIN web list and detail distinguish ASAP and scheduled orders", () => {
   handlebars.registerHelper("date",value=>String(value||""));
   handlebars.registerHelper("multiply",(a,b)=>a*b);
   handlebars.registerPartial("csrf","");
+  handlebars.registerPartial("admin/next-step",readFileSync("src/views/partials/admin/next-step.handlebars","utf8"));
   for(const file of ["orders","order"]) {
     const render=handlebars.compile(readFileSync(`src/views/admin/${file}.handlebars`,"utf8"));
     for(const scheduled_for of [null,"2026-10-14T17:30:00Z"]) {

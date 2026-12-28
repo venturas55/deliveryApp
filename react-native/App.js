@@ -34,9 +34,12 @@ import {
   getSessionRole,
 } from "./src/api";
 import { productImageUrl, RESTAURANT_ID } from "./src/config";
+import ProductOptions, { allergenText, lineDetails, priceText } from "./src/shared/ProductOptions";
+import { cartTotal, changeCart, optionsOf, pricedCart, quantityOf } from "./src/shared/product-lines";
 import Constants from "expo-constants";
 import OrdersPanel from "./src/OrdersPanel";
 import CustomerAccount from "./src/CustomerAccount";
+import CustomerNotices from "./src/CustomerNotices";
 import AdminNavigator from "./src/admin/AdminNavigator";
 import {
   GoogleOneTapSignIn,
@@ -95,7 +98,8 @@ function ClientNavigator({ onAdminAccess }) {
     [restaurant, setRestaurant] = useState(null),
     [deliveryPricing, setDeliveryPricing] = useState(null),
     [orders, setOrders] = useState([]),
-    [cart, setCart] = useState({}),
+    [cart, setCart] = useState([]),
+    [choosing, setChoosing] = useState(null),
     [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -104,6 +108,8 @@ function ClientNavigator({ onAdminAccess }) {
     [password, setPassword] = useState(""),
     [name, setName] = useState("");
   const [timeSlots, setTimeSlots] = useState([]);
+  const [opening, setOpening] = useState(null);
+  const closed = opening?.open === false;
   const [scheduledFor, setScheduledFor] = useState("");
   const [timeSlotsLoading, setTimeSlotsLoading] = useState(false);
   async function refreshTimeSlots() {
@@ -111,6 +117,7 @@ function ClientNavigator({ onAdminAccess }) {
     try {
       const data = await api(`/public/menu?restaurant_id=${encodeURIComponent(restaurant?.id || RESTAURANT_ID || "")}`);
       setTimeSlots(data.time_slots || []);
+      setOpening(data.opening || null);
     } catch (e) { setError(e.message); }
     finally { setTimeSlotsLoading(false); }
   }
@@ -139,7 +146,10 @@ function ClientNavigator({ onAdminAccess }) {
     });
     return [...groups].map(([name, products]) => ({ name, products }));
   }, [menu]);
-  const quantities = Object.values(cart).reduce((sum, n) => sum + n, 0);
+  const cartLines = useMemo(() => pricedCart(cart, menu), [cart, menu]);
+  const quantities = cartLines.reduce((sum, item) => sum + item.quantity, 0);
+  const addToCart = (line, delta = 1) =>
+    setCart((current) => changeCart(current, line, delta));
   useEffect(() => {
     setActiveCategory(menuCategories[0]?.name || "");
   }, [menuCategories]);
@@ -174,14 +184,7 @@ function ClientNavigator({ onAdminAccess }) {
       previous === current ? previous : current,
     );
   }
-  const total = useMemo(
-    () =>
-      menu.reduce(
-        (sum, p) => sum + Number(p.price_cents) * (cart[p.id] || 0),
-        0,
-      ),
-    [menu, cart],
-  );
+  const total = cartTotal(cartLines);
   const deliveryCents = pickup
     ? 0
     : deliveryPricing
@@ -207,6 +210,7 @@ function ClientNavigator({ onAdminAccess }) {
     setMenu(m.products || []);
     setRestaurant(m.restaurant);
     setTimeSlots(m.time_slots || []);
+    setOpening(m.opening || null);
     setDeliveryPricing(
       m.delivery_pricing ||
         (m.restaurant
@@ -334,8 +338,6 @@ function ClientNavigator({ onAdminAccess }) {
           "El acceso con Google no está configurado en el servidor.",
         );
       }
-      console.log("EXPO CONFIG COMPLETA:", Constants.expoConfig);
-      console.log("EXPO EXTRA:", Constants.expoConfig?.extra);
       GoogleOneTapSignIn.configure({
         webClientId: config.clientId,
         iosClientId: Constants.expoConfig?.extra?.googleIosClientId,
@@ -353,18 +355,14 @@ function ClientNavigator({ onAdminAccess }) {
         ? GoogleOneTapSignIn.presentExplicitSignIn()
         : GoogleOneTapSignIn.signIn());
 
-      console.log("GOOGLE RESPONSE:", response);
-
       if (isNoSavedCredentialFoundResponse(response)) {
         console.log("GOOGLE: createAccount");
         response = await GoogleOneTapSignIn.createAccount();
-        console.log("GOOGLE CREATE RESPONSE:", response);
       }
 
       if (isNoSavedCredentialFoundResponse(response)) {
         console.log("GOOGLE: presentExplicitSignIn fallback");
         response = await GoogleOneTapSignIn.presentExplicitSignIn();
-        console.log("GOOGLE FALLBACK RESPONSE:", response);
       }
 
       if (isCancelledResponse(response)) {
@@ -373,7 +371,7 @@ function ClientNavigator({ onAdminAccess }) {
       }
 
       if (!isSuccessResponse(response)) {
-        console.log("GOOGLE: response not successful", response);
+        console.log("GOOGLE: response not successful");
         throw new Error("No se pudo iniciar sesión con Google.");
       }
 
@@ -428,12 +426,7 @@ function ClientNavigator({ onAdminAccess }) {
         throw new Error(
           "Guarda una dirección validada en Mi cuenta, o elige recogida en local.",
         );
-      const items = Object.entries(cart)
-        .filter(([, quantity]) => quantity > 0)
-        .map(([product_id, quantity]) => ({
-          product_id: Number(product_id),
-          quantity,
-        }));
+      const items = cartLines.map((item) => item.line);
       const order = await api(
         "/orders",
         {
@@ -452,7 +445,7 @@ function ClientNavigator({ onAdminAccess }) {
         },
         token,
       );
-      setCart({});
+      setCart([]);
       setScheduledFor("");
       setScreen("order");
       if (payment === "online") {
@@ -616,9 +609,17 @@ function ClientNavigator({ onAdminAccess }) {
         }
       >
         {error ? <Text style={styles.error}>{t(error)}</Text> : null}
+        {closed && (screen === "menu" || screen === "cart") && (
+          <View accessibilityLiveRegion="polite" style={styles.closed}>
+            <Text style={styles.closedTitle}>{t(opening.paused ? "Ahora no aceptamos pedidos" : "Cerrado ahora")}</Text>
+            {!!opening.next && <Text style={styles.closedText}>{t("Volvemos {{v0}}", { v0: t(opening.next) })}</Text>}
+            {timeSlots.length > 0 && <Text style={styles.closedText}>{t("Puedes dejar tu pedido programado para hoy.")}</Text>}
+          </View>
+        )}
         {screen === "menu" && (
           <>
             <Text style={styles.title}>{t("Nuestra carta")}</Text>
+            <Text style={styles.muted}>{t("Si tienes alguna alergia, avisa al restaurante antes de pedir.")}</Text>
             {menuCategories.map(({ name, products }) => (
               <View
                 key={name}
@@ -641,12 +642,17 @@ function ClientNavigator({ onAdminAccess }) {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.product}>{p.name}</Text>
                         <Text style={styles.muted}>{p.description || p.category}</Text>
-                        <Text style={styles.price}>{t(money(p.price_cents))}</Text>
+                        {!!optionsOf(p).allergens && <Text style={styles.muted}>{allergenText(p)}</Text>}
+                        <Text style={styles.price}>{priceText(p)}</Text>
                       </View>
                       <Button
-                        title={t(cart[p.id] ? `Añadir + ${cart[p.id]}` : "Añadir")}
+                        title={
+                          p.hasOptions
+                            ? t(quantityOf(cart, p.id) ? "Elegir ({{v0}})" : "Elegir", { v0: quantityOf(cart, p.id) })
+                            : t(quantityOf(cart, p.id) ? `Añadir + ${quantityOf(cart, p.id)}` : "Añadir")
+                        }
                         onPress={() =>
-                          setCart({ ...cart, [p.id]: (cart[p.id] || 0) + 1 })
+                          p.hasOptions ? setChoosing(p) : addToCart({ product_id: Number(p.id) })
                         }
                       />
                     </View>
@@ -713,30 +719,27 @@ function ClientNavigator({ onAdminAccess }) {
             {!quantities && (
               <Text style={styles.muted}>{t("Aún no has añadido pizzas.")}</Text>
             )}
-            {menu
-              .filter((p) => cart[p.id])
-              .map((p) => (
-                <View style={styles.cartRow} key={String(p.id)}>
-                  <Text style={styles.product}>{p.name}</Text>
+            {cartLines.length < cart.length && (
+              <Text style={styles.muted}>{t("Hemos quitado de tu pedido artículos que ya no están disponibles o han cambiado.")}</Text>
+            )}
+            {cartLines.map((item) => (
+                <View style={styles.cartRow} key={item.key}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.product}>{item.product.name}</Text>
+                    {!!lineDetails(item) && <Text style={styles.muted}>{lineDetails(item)}</Text>}
+                  </View>
                   <View style={styles.stepper}>
                     <Text
-                      onPress={() =>
-                        setCart({
-                          ...cart,
-                          [p.id]: Math.max(0, cart[p.id] - 1),
-                        })
-                      }
+                      onPress={() => addToCart(item.line, -1)}
                       style={styles.step}
                     >{t("-")}</Text>
-                    <Text>{t(cart[p.id])}</Text>
+                    <Text>{item.quantity}</Text>
                     <Text
-                      onPress={() =>
-                        setCart({ ...cart, [p.id]: cart[p.id] + 1 })
-                      }
+                      onPress={() => addToCart(item.line)}
                       style={styles.step}
                     >{t("+")}</Text>
                   </View>
-                  <Text>{t(money(p.price_cents * cart[p.id]))}</Text>
+                  <Text>{money(item.totalCents)}</Text>
                 </View>
               ))}
             <Text style={styles.total}>{t("Subtotal {{v0}}", { v0: t(money(total)) })}</Text>
@@ -776,8 +779,8 @@ function ClientNavigator({ onAdminAccess }) {
                       "Usaremos tu Dirección guardada en la cuenta.")}</Text>
                 <Text style={styles.label}>{t("Hora solicitada")}</Text>
                 <Text style={styles.muted}>{t("Hoy · Europe/Madrid")}</Text>
-                <Button secondary={!!scheduledFor} title={t("Lo antes posible")}
-                  onPress={() => setScheduledFor("")} />
+                {!closed && <Button secondary={!!scheduledFor} title={t("Lo antes posible")}
+                  onPress={() => setScheduledFor("")} />}
                 <Button secondary title={t("Actualizar horas")} onPress={refreshTimeSlots} disabled={timeSlotsLoading} />
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={styles.row}>
@@ -801,12 +804,12 @@ function ClientNavigator({ onAdminAccess }) {
                   />
                 </View>
                 <Text style={styles.muted}>{t(payment === "online"
-                    ? "Pago seguro con tarjeta en Redsys."
+                    ? "Pago seguro con tarjeta en la página del banco."
                     : "Paga con tarjeta al recoger en el local.")}</Text>
                 <Button
                   title={t(busy ? "Enviando pedido" : "Confirmar pedido")}
                   onPress={checkout}
-                  disabled={busy}
+                  disabled={busy || (closed && !scheduledFor)}
                 />
               </>
             )}
@@ -830,6 +833,37 @@ function ClientNavigator({ onAdminAccess }) {
           <CustomerAccount profile={profile} token={token} onUpdated={refreshProfile} onLogout={logout} />
         )}
       </ScrollView>
+      <CustomerNotices
+        token={token}
+        onOpen={() => {
+          setError("");
+          setScreen("orders");
+          if (ordersPanel.current) ordersPanel.current.refresh();
+        }}
+      />
+      {choosing && (
+        <ProductOptions
+          product={choosing}
+          onClose={() => setChoosing(null)}
+          onAdd={(line) => {
+            addToCart(line);
+            setChoosing(null);
+          }}
+        />
+      )}
+      {screen === "menu" && quantities > 0 && (
+        <TouchableOpacity
+          accessibilityRole="button"
+          onPress={() => {
+            setError("");
+            setScreen(token ? "cart" : "auth");
+          }}
+          style={styles.cartBar}
+        >
+          <Text style={styles.buttonText}>{t(quantities === 1 ? "{{v0}} artículo · {{v1}}" : "{{v0}} artículos · {{v1}}", { v0: quantities, v1: money(total) })}</Text>
+          <Text style={styles.buttonText}>{t("Ver pedido")}</Text>
+        </TouchableOpacity>
+      )}
     </SafeAreaView>
   );
 }
@@ -989,6 +1023,19 @@ const baseStyles = StyleSheet.create({
     paddingVertical: 12,
     marginBottom: 11,
     color: "#332820",
+  },
+  closed: { backgroundColor: "#fbe5de", padding: 14, borderRadius: 12, marginBottom: 14, gap: 4 },
+  closedTitle: { color: "#862c1b", fontWeight: "700", fontSize: 16 },
+  closedText: { color: "#862c1b" },
+  cartBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 56,
+    margin: 12,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    backgroundColor: "#9d3d24",
   },
   cartRow: {
     flexDirection: "row",

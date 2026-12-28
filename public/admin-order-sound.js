@@ -91,7 +91,7 @@
         if(seen.has(key))continue;
         seen.add(key);
         unread.add(event.id);
-        status.textContent=(event.kind==="cash"?"Nuevo pedido en efectivo: #":"Pago con tarjeta confirmado: #")+event.id+".";
+        status.textContent=(event.kind==="cash"?"Nuevo pedido, se cobra en mano: #":"Pago con tarjeta confirmado: #")+event.id+".";
         if(enabled&&!chime(event.kind,delay)){
           pending.push(event.kind);status.textContent+=" Haz clic en la página para permitir el audio.";
         }

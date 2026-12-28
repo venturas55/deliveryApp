@@ -1,0 +1,77 @@
+<section class="providers-page section-page admin-page">
+  <div class="providers-heading admin-page-header">
+    <div>
+      <p class="eyebrow">REPARTO</p>
+      <h1>Repartidores</h1>
+      <p class="providers-lede">Decide cómo repartes y gestiona a las personas que llevan tus pedidos.</p>
+    </div>
+  </div>
+  {{#if saved}}<p class="notice" role="status">Cambios guardados.</p>{{/if}}
+
+  {{#if access}}
+  <section class="provider-panel is-active payment-gateway" aria-labelledby="access-title">
+    <div class="provider-panel-header"><h2 id="access-title">Enlace de {{access.name}}</h2></div>
+    {{#if access.url}}
+    <p>Envíaselo solo a esta persona: quien lo tenga ve sus pedidos. No volverá a mostrarse, y los enlaces anteriores ya no funcionan.</p>
+    <p><code>{{access.url}}</code></p>
+    <p><a class="primary-link" href="{{access.whatsapp}}" target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a></p>
+    <img src="{{access.qr}}" width="220" height="220" alt="QR con el enlace de {{access.name}}">
+    {{else}}<p role="alert">Falta configurar la dirección pública de la web (PUBLIC_URL) en el servidor.</p>{{/if}}
+  </section>
+  {{/if}}
+
+  <section class="provider-panel is-active payment-gateway">
+    <form class="provider-form" method="post" action="/admin/couriers/mode">
+      {{> csrf}}
+      <fieldset class="provider-section delivery-mode">
+        <legend>Cómo repartes normalmente</legend>
+        <label><input type="radio" name="mode" value="own"{{#if (eq mode "own")}} checked{{/if}}> <span><strong>Repartidores propios</strong><small>Al estar listo el pedido, eliges quién lo lleva.</small></span></label>
+        <label><input type="radio" name="mode" value="external"{{#if (eq mode "external")}} checked{{/if}}> <span><strong>Uber Direct</strong><small>Al estar listo el pedido, pides precio y solicitas un repartidor externo.</small></span></label>
+        <label><input type="radio" name="mode" value="choose"{{#if (eq mode "choose")}} checked{{/if}}> <span><strong>Decidir en cada pedido</strong><small>Se muestran las dos opciones.</small></span></label>
+        <p class="field-hint">Elijas lo que elijas, la otra opción sigue a mano en cada pedido por si la necesitas. Las conexiones se configuran en <a href="/admin/providers">Proveedores de reparto</a>.</p>
+      </fieldset>
+      <div class="provider-actions"><button class="button-primary" type="submit">Guardar modo</button></div>
+    </form>
+  </section>
+
+  {{#each couriers}}
+  <section class="provider-panel is-active payment-gateway" aria-labelledby="courier-{{id}}">
+    <div class="provider-panel-header">
+      <h2 id="courier-{{id}}">{{name}}</h2>
+      <div class="provider-state-group">
+        <span class="state-pill{{#if available}} is-active{{/if}}"><span aria-hidden="true"></span>{{#if available}}Disponible{{else}}No disponible{{/if}}</span>
+        <span class="state-pill">{{activeOrders}} en curso</span>
+      </div>
+    </div>
+    <form class="provider-form" method="post" action="/admin/couriers/{{id}}">
+      {{> csrf}}
+      <div class="field-grid">
+        <label>Nombre<input name="name" value="{{name}}" maxlength="80" required></label>
+        <label>Teléfono<input name="phone" value="{{phone}}" type="tel" maxlength="40" required></label>
+      </div>
+      <label class="toggle-row"><span><strong>Disponible</strong><small>Solo se asignan pedidos a quien está disponible.</small></span><input class="toggle-input" name="available" value="1" type="checkbox"{{#if available}} checked{{/if}}><span class="toggle-track" aria-hidden="true"></span></label>
+      <div class="provider-actions"><button class="button-primary" type="submit">Guardar</button></div>
+    </form>
+    <div class="courier-actions">
+      <form method="post" action="/admin/couriers/{{id}}/access"{{#if hasAccess}} data-confirm="El enlace actual de {{name}} dejará de funcionar. ¿Crear uno nuevo?"{{/if}}>{{> csrf}}<button type="submit">{{#if hasAccess}}Crear un enlace nuevo{{else}}Crear enlace de acceso{{/if}}</button></form>
+      <form method="post" action="/admin/couriers/{{id}}/archive" data-confirm="¿Dar de baja a {{name}}? Perderá el acceso a sus pedidos.">{{> csrf}}<button class="danger-button" type="submit">Dar de baja</button></form>
+    </div>
+  </section>
+  {{else}}
+  <p>Todavía no has añadido repartidores.</p>
+  {{/each}}
+
+  <section class="provider-panel is-active payment-gateway">
+    <form class="provider-form" method="post" action="/admin/couriers">
+      {{> csrf}}
+      <fieldset class="provider-section">
+        <legend>Añadir repartidor</legend>
+        <div class="field-grid">
+          <label>Nombre<input name="name" maxlength="80" required></label>
+          <label>Teléfono<input name="phone" type="tel" maxlength="40" required></label>
+        </div>
+      </fieldset>
+      <div class="provider-actions"><button class="button-primary" type="submit">Añadir repartidor</button></div>
+    </form>
+  </section>
+</section>

@@ -1,3 +1,4 @@
+import { lineKey } from "../services/product-options.js";
 import { saveRestaurantLogo } from "../services/restaurant-logo-upload.js";
 import { customerMembership } from "../services/restaurant-customers.js";
 import { query } from "../db.js";
@@ -8,14 +9,16 @@ import { presentOrder } from "../services/order-presenter.js";
 const pick = (row, fields) => Object.fromEntries(fields.map(key => [key, row[key] ?? null]));
 const editableRestaurantFields = ["name", "phone", "slug", "legal_name", "tax_id", "legal_address", "legal_email", "legal_registration", "delivery_base_cents", "free_delivery_from_cents", "delivery_address_data"];
 const restaurantFields = ["logo_url", "id", "name", "phone", "address", "city", "slug", "created_at", "delivery_city", "delivery_number", "legal_name", "tax_id", "legal_address", "legal_email", "legal_registration", "delivery_base_cents", "free_delivery_from_cents"];
-const orderFields = ["id", "customer_id", "customer_name", "customer_phone", "delivery_address", "delivery_notes", "delivery_apartment", "delivery_patio", "payment_method", "payment_status", "delivery_method", "scheduled_for", "sales_channel", "status", "subtotal_cents", "discount_cents", "delivery_cents", "total_cents", "provider", "provider_status", "created_at", "updated_at", "paid_at"];
+const orderFields = ["id", "customer_id", "customer_name", "customer_phone", "delivery_address", "delivery_notes", "delivery_apartment", "delivery_patio", "payment_method", "payment_status", "delivery_method", "scheduled_for", "sales_channel", "status", "subtotal_cents", "discount_cents", "delivery_cents", "total_cents", "provider", "provider_status", "created_at", "updated_at", "paid_at", "estimated_for", "cancel_reason"];
 
 export function mobileOrder(row) {
   const view = presentOrder(row);
   return {
     ...pick(row, orderFields),
+    courier_id: row.courier_id ?? null,
+    courierName: row.courierName ?? null,
     timing_mode: row.scheduled_for ? "scheduled" : "asap",
-    ...pick(view, ["scheduleLabel", "statusLabel", "nextStatus", "nextLabel", "canCancel", "canQuote", "canStartOwnDelivery", "canCompletePickup", "canCompleteOwnDelivery"]),
+    ...pick(view, ["scheduleLabel", "statusLabel", "nextStatus", "nextLabel", "canCancel", "canQuote", "canStartOwnDelivery", "canAssignCourier", "canUnassignCourier", "canPickUpOwnDelivery", "canCancelDelivery", "cancelledByUber", "quickStatus", "quickLabel", "quickConfirm", "askEta", "canEstimate", "etaOptions", "estimatedLabel", "awaitingPayment", "canCollectOnDelivery", "canCompletePickup", "canCompleteOwnDelivery"]),
     canQuote: view.canQuote && !row.provider_order_id,
     canMarkPaid: ["cash", "card_on_delivery"].includes(row.payment_method) &&
       !["paid", "cancelled", "refunded"].includes(row.payment_status) && row.status !== "cancelled",
@@ -123,9 +126,9 @@ export async function createOrder(req) {
     if (!item || !Number.isSafeInteger(item.product_id) || item.product_id < 1 ||
         !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 50)
       throw httpError(400, "Revisa el carrito");
-    return { product_id: item.product_id, quantity: item.quantity };
+    return { ...pick(item, ["size", "extras", "without"]), product_id: item.product_id, quantity: item.quantity };
   });
-  if (new Set(cart.map(item => item.product_id)).size !== cart.length)
+  if (new Set(cart.map(lineKey)).size !== cart.length)
     throw httpError(400, "No repitas artículos");
   // Customers are global accounts; membership grants restaurant access even without orders.
   await customers({ ...req, params: { id: body.customer_id }, query: {} }, true);

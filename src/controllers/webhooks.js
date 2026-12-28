@@ -23,7 +23,10 @@ export async function deliveryWebhook(req,res){
   const result=await transaction(async connection=>{
     const orders=await connection.query("SELECT * FROM orders WHERE restaurant_id=? AND provider=? AND provider_order_id=? FOR UPDATE",[restaurantId,provider,update.providerOrderId]);
     // A notification can beat the create-delivery commit. Ask Uber to retry.
-    if(!orders.length)return null;
+    if(!orders.length){
+      const released=await connection.query("SELECT e.id FROM order_events e JOIN orders o ON o.id=e.order_id WHERE o.restaurant_id=? AND e.provider_event_id=?",[restaurantId,`released:${update.providerOrderId}`]);
+      return released.length?{ok:true,ignored:true}:null;
+    }
     return applyDeliveryUpdate(connection,orders[0],update);
   });
   if(!result)return res.status(503).json({error:"Reparto todavía no disponible"});

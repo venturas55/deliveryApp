@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS restaurants (
   delivery_longitude DECIMAL(10,7) NULL,
   delivery_place_id VARCHAR(255) NOT NULL DEFAULT '',
   delivery_patio VARCHAR(120) NOT NULL DEFAULT '',
+  delivery_base_cents INT NOT NULL DEFAULT 399,
+  free_delivery_from_cents INT NOT NULL DEFAULT 3000,
+  delivery_mode ENUM('own','external','choose') NOT NULL DEFAULT 'choose',
+  opening_json TEXT NULL,
   active TINYINT(1) NOT NULL DEFAULT 1,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -51,6 +55,7 @@ CREATE TABLE IF NOT EXISTS products (
   price_cents INT NOT NULL,
   active TINYINT(1) NOT NULL DEFAULT 1,
   sort_order INT NOT NULL DEFAULT 0,
+  options_json TEXT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (restaurant_id) REFERENCES restaurants(id) ON DELETE CASCADE
 );
@@ -86,6 +91,20 @@ CREATE TABLE IF NOT EXISTS delivery_zones (
   FOREIGN KEY (restaurant_id) REFERENCES restaurants(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS couriers (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  restaurant_id INT NOT NULL,
+  name VARCHAR(80) NOT NULL,
+  phone VARCHAR(40) NOT NULL,
+  available TINYINT(1) NOT NULL DEFAULT 1,
+  access_token_hash CHAR(64) NULL,
+  archived_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_couriers_access (access_token_hash),
+  INDEX idx_couriers_restaurant (restaurant_id,archived_at),
+  FOREIGN KEY (restaurant_id) REFERENCES restaurants(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS orders (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   customer_id INT NULL,
@@ -95,6 +114,17 @@ CREATE TABLE IF NOT EXISTS orders (
   delivery_address VARCHAR(500) NOT NULL,
   delivery_notes VARCHAR(500),
   payment_method ENUM('cash','card_on_delivery','online') NOT NULL DEFAULT 'cash',
+  payment_status ENUM('pending','paid','failed','cancelled','refund_pending','refunded') NOT NULL DEFAULT 'pending',
+  redsys_order VARCHAR(12) NULL,
+  redsys_authorization_code VARCHAR(20) NULL,
+  paid_at DATETIME NULL,
+  refund_amount_cents INT NULL,
+  refunded_at DATETIME NULL,
+  payment_gateway VARCHAR(20) NULL,
+  courier_id INT NULL,
+  estimated_for DATETIME NULL,
+  cancel_reason VARCHAR(200) NULL,
+  customer_seen_stage VARCHAR(20) NULL,
   delivery_method ENUM('delivery','pickup') NOT NULL DEFAULT 'delivery',
   scheduled_for DATETIME NULL DEFAULT NULL,
   sales_channel ENUM('web','phone','telephone','counter') NOT NULL DEFAULT 'web',
@@ -125,17 +155,47 @@ CREATE TABLE IF NOT EXISTS orders (
   delivery_patio VARCHAR(120) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_orders_redsys_order (redsys_order),
+  INDEX idx_orders_courier (courier_id,status),
   INDEX idx_restaurant_status (restaurant_id,status),
   INDEX idx_restaurant_created (restaurant_id,created_at),
   INDEX idx_orders_customer (customer_id,created_at),
   FOREIGN KEY (restaurant_id) REFERENCES restaurants(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS payment_gateways (
+  restaurant_id INT NOT NULL,
+  gateway VARCHAR(20) NOT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 0,
+  environment ENUM('test','live') NOT NULL DEFAULT 'test',
+  settings_json LONGTEXT NULL,
+  secret_ciphertext LONGTEXT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (restaurant_id,gateway),
+  FOREIGN KEY (restaurant_id) REFERENCES restaurants(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS payment_attempts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  gateway VARCHAR(20) NOT NULL,
+  environment ENUM('test','live') NULL,
+  reference VARCHAR(50) NOT NULL,
+  amount_cents INT NOT NULL,
+  status ENUM('pending','failed','paid','refund_pending','refunded') NOT NULL DEFAULT 'pending',
+  gateway_reference VARCHAR(80) NULL,
+  authorization_code VARCHAR(20) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_payment_attempt_reference (gateway,reference),
+  INDEX idx_payment_attempts_order (order_id),
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS order_items (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   order_id BIGINT NOT NULL,
   product_id INT NOT NULL,
-  product_name VARCHAR(120) NOT NULL,
+  product_name TEXT NOT NULL,
   quantity INT NOT NULL,
   unit_price_cents INT NOT NULL,
   FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE

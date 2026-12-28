@@ -32,9 +32,10 @@
           <span class="product-status{{#unless active}} product-status--hidden{{/unless}}">{{#if active}}Disponible{{else}}Oculto{{/if}}</span>
         </div>
         <div class="product-card-body">
-          <div class="product-card-title"><h3>{{name}}</h3><strong>{{money price_cents}}</strong></div>
+          <div class="product-card-title"><h3>{{name}}</h3><strong>{{#if fromPriceCents}}Desde {{money fromPriceCents}}{{else}}{{money price_cents}}{{/if}}</strong></div>
           <p class="product-card-category">{{category}} <span>·</span> Orden {{sort_order}}</p>
           {{#if description}}<p class="product-card-description">{{description}}</p>{{/if}}
+          {{#unless options.allergens}}<p class="product-card-caption">Alérgenos sin revisar</p>{{/unless}}
           {{#if image_description}}<p class="product-card-caption">Foto: {{image_description}}</p>{{/if}}
           <div class="product-card-actions">
             <a class="product-button product-button--primary" href="/admin/products?edit={{id}}">Editar</a>
@@ -66,6 +67,20 @@
       <label class="product-field">Precio (€)<input name="price" type="number" min="0" max="21474836.47" step="0.01" value="{{decimal product.price_cents}}" placeholder="0,00" required></label>
     </div>
     <label class="product-field">Orden en la carta<input name="sort_order" type="number" min="0" max="2147483647" step="1" value="{{product.sort_order}}" required><small>Los números menores aparecen primero.</small></label>
+
+    <details class="product-options-editor"{{#if product.hasOptions}} open{{/if}}>
+      <summary>Tamaños, extras e ingredientes</summary>
+      <label class="product-field">Tamaño del precio de arriba<input name="option_base_size" value="{{optionsForm.base_size}}" maxlength="60" placeholder="Mediana"><small>Déjalo vacío si solo hay un tamaño.</small></label>
+      <label class="product-field">Otros tamaños<textarea name="option_sizes" rows="3" placeholder="Familiar 15,00">{{optionsForm.sizes}}</textarea><small>Uno por línea, con su precio completo al final.</small></label>
+      <label class="product-field">Extras<textarea name="option_extras" rows="5" placeholder="Bacon 1,50&#10;Extra de queso 1,00">{{optionsForm.extras}}</textarea><small>Uno por línea, con lo que suma al precio.</small></label>
+      <label class="product-availability"><input class="checkbox" name="option_share_extras" value="1" type="checkbox"><span><strong>Usar estos extras en toda la categoría</strong><small>Sustituye los extras de los demás artículos de la misma categoría.</small></span></label>
+      <label class="product-field">Ingredientes que se pueden quitar<textarea name="option_without" rows="2" placeholder="Cebolla, Aceitunas">{{optionsForm.without}}</textarea><small>Separados por comas.</small></label>
+    </details>
+    <fieldset class="product-allergens">
+      <legend>Alérgenos</legend>
+      <div>{{#each allergens}}<label><input class="checkbox" type="checkbox" name="option_allergens" value="{{code}}"{{#if checked}} checked{{/if}}> {{name}}</label>{{/each}}</div>
+      <label class="product-availability"><input class="checkbox" name="option_allergens_reviewed" value="1" type="checkbox"{{#if optionsForm.allergens_reviewed}} checked{{/if}}><span><strong>He revisado los alérgenos</strong><small>Hasta que lo marques, el cliente verá que están sin indicar.</small></span></label>
+    </fieldset>
 
     <div class="product-image-section">
       <h3>Imagen del producto</h3>

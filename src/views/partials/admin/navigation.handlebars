@@ -64,6 +64,10 @@
         <summary
           {{#if productsActive}}class="active"{{/if}}
           {{#if providersActive}}class="active"{{/if}}
+          {{#if couriersActive}}class="active"{{/if}}
+          {{#if hoursActive}}class="active"{{/if}}
+          {{#if paymentsActive}}class="active"{{/if}}
+          {{#if zonesActive}}class="active"{{/if}}
           {{#if configsActive}}class="active"{{/if}}>
           Gestión
           <span class="dropdown-arrow" aria-hidden="true">⌄</span>
@@ -79,6 +83,26 @@
           <a href="/admin/providers"
              {{#if providersActive}}aria-current="page"{{/if}}>
             Proveedores de reparto
+          </a>
+
+          <a href="/admin/hours"
+             {{#if hoursActive}}aria-current="page"{{/if}}>
+            Horarios
+          </a>
+
+          <a href="/admin/couriers"
+             {{#if couriersActive}}aria-current="page"{{/if}}>
+            Repartidores
+          </a>
+
+          <a href="/admin/zones"
+             {{#if zonesActive}}aria-current="page"{{/if}}>
+            Zonas de reparto
+          </a>
+
+          <a href="/admin/payments"
+             {{#if paymentsActive}}aria-current="page"{{/if}}>
+            Pagos
           </a>
 
           <a href="/admin/configs"

@@ -1,0 +1,9 @@
+{{#if couriers.length}}
+<form class="courier-assign" method="post" action="/admin/orders/{{order.id}}/assign-courier">{{> csrf}}
+  <label>Repartidor<select name="courier_id" required>{{#each couriers}}<option value="{{id}}"{{#if selected}} selected{{/if}}{{#unless available}} disabled{{/unless}}>{{name}} · {{#if available}}{{activeOrders}} en curso{{else}}no disponible{{/if}}</option>{{/each}}</select></label>
+  <label>Entrega en<select name="eta_minutes"><option value="">Sin indicar</option><option value="20">20 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label>
+  <button{{#unless courierAvailable}} disabled{{/unless}}>{{#if order.courierName}}Cambiar repartidor{{else}}Asignar repartidor{{/if}}</button>
+</form>
+{{#unless courierAvailable}}<p>Ahora mismo no hay nadie disponible. Cámbialo en <a href="/admin/couriers">Repartidores</a>.</p>{{/unless}}
+{{/if}}
+{{#if order.canStartOwnDelivery}}<form method="post" action="/admin/orders/{{order.id}}/status">{{> csrf}}<input type="hidden" name="status" value="out_for_delivery"><button>{{#if couriers.length}}Repartir sin asignar a nadie{{else}}Asignar con reparto propio{{/if}}</button></form>{{/if}}

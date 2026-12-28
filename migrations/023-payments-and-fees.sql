@@ -1,0 +1,11 @@
+ALTER TABLE orders ADD COLUMN payment_status ENUM('pending','paid','failed','cancelled','refund_pending','refunded') NOT NULL DEFAULT 'pending' AFTER payment_method;
+ALTER TABLE orders MODIFY COLUMN payment_status ENUM('pending','paid','failed','cancelled','refund_pending','refunded') NOT NULL DEFAULT 'pending';
+ALTER TABLE orders ADD COLUMN redsys_order VARCHAR(12) DEFAULT NULL AFTER payment_status;
+ALTER TABLE orders ADD COLUMN redsys_authorization_code VARCHAR(20) DEFAULT NULL AFTER redsys_order;
+ALTER TABLE orders ADD COLUMN paid_at DATETIME DEFAULT NULL AFTER redsys_authorization_code;
+ALTER TABLE orders ADD COLUMN refund_amount_cents INT DEFAULT NULL AFTER paid_at;
+ALTER TABLE orders ADD COLUMN refunded_at DATETIME DEFAULT NULL AFTER refund_amount_cents;
+ALTER TABLE orders ADD COLUMN payment_gateway VARCHAR(20) DEFAULT NULL AFTER refunded_at;
+ALTER TABLE orders ADD UNIQUE KEY uq_orders_redsys_order (redsys_order);
+ALTER TABLE restaurants ADD COLUMN delivery_base_cents INT NOT NULL DEFAULT 399;
+ALTER TABLE restaurants ADD COLUMN free_delivery_from_cents INT NOT NULL DEFAULT 3000;

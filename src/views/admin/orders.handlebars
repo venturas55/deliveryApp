@@ -3,6 +3,7 @@
     <div><h1>Pedidos</h1><p>{{orders.length}} pedidos · {{#if refresh}}Actualización automática{{else}}Historial{{/if}}</p></div>
     <a class="orders-chip" href="{{refreshUrl}}">Actualizar</a>
   </header>
+  <p class="orders-opening{{#unless opening.open}} is-closed{{/unless}}">{{#if opening.open}}Aceptando pedidos.{{else}}{{opening.message}}{{/if}} <a href="/admin/hours">{{#if opening.paused}}Reanudar{{else if opening.open}}Pausar u horarios{{else}}Horarios{{/if}}</a></p>
   <nav class="orders-status-chips" aria-label="Estado del pedido">
     {{#each statusFilters}}<a class="orders-chip {{#if selected}}is-selected{{/if}}" href="{{href}}" {{#if selected}}aria-current="page"{{/if}}>{{label}}</a>{{/each}}
   </nav>
@@ -25,22 +26,25 @@
   </div>
   <div id="orders" class="orders-grid">
     {{#each orders}}
-    <a class="order-card orders-native-card" href="/admin/orders/{{id}}" aria-label="Gestionar pedido #{{id}} de {{customer_name}}">
-      <div class="orders-native-card-top"><h2>#{{id}}</h2><strong>{{money total_cents}}</strong></div>
+    <article class="order-card orders-native-card">
+      <div class="orders-native-card-top"><h2><a class="orders-native-link" href="/admin/orders/{{id}}" aria-label="Gestionar pedido #{{id}} de {{customer_name}}">#{{id}}</a></h2><strong>{{money total_cents}}</strong></div>
       <div class="orders-native-customer">
         <span class="order-customer-avatar" aria-hidden="true">{{#if customer_profile_image_url}}<img src="{{customer_profile_image_url}}" alt="" loading="lazy" referrerpolicy="no-referrer">{{else}}{{customer_initials}}{{/if}}</span>
         <span>{{customer_name}}</span>
       </div>
+      {{#if items.length}}<ul class="orders-native-items">{{#each items}}<li><strong>{{quantity}} ×</strong> {{product_name}}</li>{{/each}}</ul>{{/if}}
       <span class="order-status order-status--{{status}}">{{statusLabel}}</span>
       <p class="orders-native-meta">{{#if (eq delivery_method "pickup")}}Recogida{{else}}Reparto{{/if}} · {{#if (eq payment_method "online")}}Tarjeta online{{else if (eq payment_method "cash")}}Efectivo{{else}}Tarjeta al repartidor{{/if}} · <span class="orders-native-payment--{{payment_status}}">{{#if (eq payment_status "paid")}}Pagado{{else if (eq payment_status "refunded")}}Reembolsado{{else if (eq payment_status "refund_pending")}}Devolución en curso{{else if (eq payment_status "failed")}}Pago fallido{{else if (eq payment_status "cancelled")}}Pago cancelado{{else}}Pendiente de pago{{/if}}</span></p>
-      <p class="orders-native-meta">{{date created_at}} · {{#if finished}}Finalizado{{else}}{{elapsedMinutes}} min transcurridos{{/if}}</p>
+      <p class="orders-native-meta">{{date created_at}} · {{#if finished}}Finalizado{{else}}{{elapsedMinutes}} min transcurridos{{#if estimatedLabel}} · Previsto a las {{estimatedLabel}}{{/if}}{{/if}}</p>
       <div class="order-timing {{#if scheduled_for}}order-timing--scheduled{{/if}}">
         <span>Hora solicitada</span>
         <strong>{{#if scheduled_for}}Programado{{else}}Lo antes posible{{/if}}</strong>
         {{#if scheduled_for}}<time datetime="{{scheduled_for}}">{{scheduleLabel}} · Europe/Madrid</time>{{/if}}
       </div>
       {{#if delivery_notes}}<p class="orders-native-note">{{delivery_notes}}</p>{{/if}}
-    </a>
+      {{#if awaitingPayment}}<p class="orders-native-unpaid"><strong>Tarjeta sin cobrar.</strong> No lo prepares hasta que esté pagado.</p>{{/if}}
+      {{> admin/next-step order=this returnTo=../refreshUrl}}
+    </article>
     {{else}}
     <div class="orders-empty"><h2>Sin pedidos en este estado</h2><p>Cambia los filtros para consultar otros pedidos.</p></div>
     {{/each}}

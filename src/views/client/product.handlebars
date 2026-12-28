@@ -27,7 +27,7 @@
         <h1>{{product.name}}</h1>
 
         <span class="product-detail-price">
-          {{money product.price_cents}}
+          {{#if product.fromPriceCents}}Desde {{money product.fromPriceCents}}{{else}}{{money product.price_cents}}{{/if}}
         </span>
       </div>
 
@@ -37,7 +37,15 @@
         </p>
       {{/if}}
 
+      <p class="allergens"><strong>Alérgenos:</strong> {{#if product.options.allergens}}{{#each product.options.allergens}}{{#unless @first}}, {{/unless}}{{name}}{{else}}no contiene ninguno de los 14 de declaración obligatoria{{/each}}.{{#if product.options.extras.length}} Los extras pueden añadir otros: pregunta al restaurante.{{/if}}{{else}}sin indicar. Pregunta al restaurante antes de pedir.{{/if}}</p>
+
       <div class="product-detail-divider"></div>
+
+      <form class="product-order" method="post" action="/cart" data-product-order data-price="{{product.price_cents}}">{{> csrf}}
+        <input type="hidden" name="product_id" value="{{product.id}}"><input type="hidden" name="from" value="menu">
+        {{> product-options options=product.options}}
+        <button name="action" value="add">Añadir al pedido<span data-product-total></span></button>
+      </form>
 
       <p class="product-detail-note">
         Preparado al momento para tu pedido.
@@ -56,3 +64,14 @@
   </nav>
 
 </section>
+<script>
+(()=>{
+  const form=document.querySelector('[data-product-order]'),total=form.querySelector('[data-product-total]');
+  const update=()=>{
+    let cents=Number(form.querySelector('[name=size]:checked')?.dataset.price??form.dataset.price);
+    form.querySelectorAll('[name=extras]:checked').forEach(extra=>{cents+=Number(extra.dataset.extra)});
+    total.textContent=' · '+new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(cents/100);
+  };
+  form.addEventListener('change',update);window.addEventListener('pageshow',update);update();
+})();
+</script>

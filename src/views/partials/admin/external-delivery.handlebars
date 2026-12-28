@@ -1,0 +1,3 @@
+<form method="post" action="/admin/orders/{{order.id}}/quote">{{> csrf}}<button>Consultar reparto externo</button></form>
+{{#each quoteErrors}}<p>{{provider}}: {{error}}</p>{{/each}}
+{{#each quotes}}<form method="post" action="/admin/orders/{{../order.id}}/dispatch">{{> csrf}}<input type="hidden" name="provider" value="{{provider}}"><input type="hidden" name="quoteId" value="{{quoteId}}"><button>Pedir {{#if (eq provider "uber")}}Uber Direct{{else}}{{provider}}{{/if}} · {{money feeCents}}{{#if etaMinutes}} · {{etaMinutes}} min estimados{{/if}}</button></form>{{/each}}

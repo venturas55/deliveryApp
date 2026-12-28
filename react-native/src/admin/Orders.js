@@ -61,7 +61,78 @@ function OrderTiming({ order }) {
   );
 }
 
-export function OrderCard({ order, onPress }) {
+// One tap for the step that needs no further choice.
+function NextStep({ order, busy, action }) {
+  const s = useStyles();
+  const send = (body) => action("/status", { status: order.quickStatus, ...body }, "PATCH");
+  if (order.askEta)
+    return (
+      <View style={{ gap: 8 }}>
+        <Text style={s.muted}>{t(order.delivery_method === "pickup" ? "Aceptar pedido: listo en" : "Aceptar pedido: entrega en")}</Text>
+        <View style={s.wrap}>
+          {order.etaOptions.map((minutes) => (
+            <Button key={minutes} title={t("{{v0}} min", { v0: minutes })} disabled={busy} onPress={() => send({ eta_minutes: minutes })} />
+          ))}
+        </View>
+      </View>
+    );
+  if (!order.quickStatus) return null;
+  return (
+    <Button
+      title={t(order.quickLabel)}
+      disabled={busy}
+      onPress={() => order.quickConfirm
+        ? Alert.alert(order.quickLabel, order.quickConfirm, [
+            { text: "Volver", style: "cancel" },
+            { text: "Confirmar", onPress: () => send() },
+          ])
+        : send()}
+    />
+  );
+}
+
+function OpeningStatus() {
+  const s = useStyles();
+  const { data, refresh } = useAdminData("/opening", 60000);
+  const [choosing, setChoosing] = useState(false), [problem, setProblem] = useState("");
+  if (!data) return null;
+  const pause = async (time) => {
+    setProblem("");
+    try {
+      await write("/opening/pause", { time });
+      setChoosing(false);
+    } catch (failure) {
+      setProblem(failure.message);
+    }
+    await refresh();
+  };
+  return (
+    <View style={{ gap: 8, paddingHorizontal: 18, marginBottom: 8 }}>
+      <Text style={data.open ? s.muted : s.error}>{data.open ? t("Aceptando pedidos") : data.next
+        ? t("{{v0}}. Volvemos {{v1}}", { v0: t(data.paused ? "Pedidos en pausa" : "Cerrado ahora"), v1: t(data.next) })
+        : t(data.paused ? "Pedidos en pausa" : "Cerrado ahora")}</Text>
+      {!!problem && <Text accessibilityRole="alert" style={s.error}>{t(problem)}</Text>}
+      {data.paused ? <Button secondary title={t("Reanudar pedidos")} onPress={() => pause("off")} />
+        : data.open && (choosing ? (
+          <View style={s.wrap}>
+            {[["30", "30 minutos"], ["60", "1 hora"], ["today", "Resto del día"]].map(([time, label]) => (
+              <Button key={time} chip title={t(label)} onPress={() => pause(time)} />
+            ))}
+            <Button key="back" chip title={t("Volver")} onPress={() => setChoosing(false)} />
+          </View>
+        ) : <Button secondary title={t("Pausar pedidos")} onPress={() => setChoosing(true)} />)}
+    </View>
+  );
+}
+
+const rejectReasons = [
+  "No quedan ingredientes para tu pedido",
+  "La cocina no puede atender más pedidos ahora",
+  "No hay repartidores disponibles",
+  "La dirección está fuera de nuestra zona",
+];
+
+export function OrderCard({ order, onPress, showItems }) {
   const { color } = useTheme();
   const s = useStyles();
   const minutes = Math.max(
@@ -75,7 +146,16 @@ export function OrderCard({ order, onPress }) {
         <Text style={s.heading}>{t(money(order.total_cents))}</Text>
       </View>
       <Text style={s.text}>{order.customer_name}</Text>
+      {showItems && order.items?.map((item) => (
+        <Text key={String(item.id)} style={s.text}>{t("{{v0}} × {{v1}}", { v0: item.quantity, v1: item.product_name })}</Text>
+      ))}
       <OrderTiming order={order} />
+      {!!order.estimatedLabel && !["delivered", "cancelled"].includes(order.status) && (
+        <Text style={s.text}>{t("Previsto a las {{v0}}", { v0: order.estimatedLabel })}</Text>
+      )}
+      {order.awaitingPayment && (
+        <Text style={s.error}>{t("Tarjeta sin cobrar. No lo prepares hasta que esté pagado.")}</Text>
+      )}
       <Text
         style={[s.label, { color: color(colors[order.status] || "#53483e") }]}
       >{t(order.statusLabel)}</Text>
@@ -93,12 +173,28 @@ export function Orders({ openOrder, initialStatus = "new" }) {
   const { columns, itemWidth } = useContentLayout(320, 2);
   const [status, setStatus] = useState(initialStatus),
     [before, setBefore] = useState(""),
-    [delivery, setDelivery] = useState("all");
+    [delivery, setDelivery] = useState("all"),
+    [busy, setBusy] = useState(false),
+    [problem, setProblem] = useState("");
   const { data, loading, error, refresh } = useAdminData(
     `/orders?view=mobile&filter=all&status=${status}&delivery_method=${delivery}${before ? `&before_id=${before}` : ""}`,
     ["delivered", "cancelled"].includes(status) || before ? 0 : 15000,
   );
+  async function advance(id, path, body, method) {
+    if (busy) return;
+    setBusy(true);
+    setProblem("");
+    try {
+      await write(orderPath(id) + path, body, method);
+    } catch (failure) {
+      setProblem(failure.message);
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
   const changeStatus = (value) => {
+    setProblem("");
     setBefore("");
     setStatus(value);
   };
@@ -139,8 +235,9 @@ export function Orders({ openOrder, initialStatus = "new" }) {
           />
         ))}
       </View>
-      {error ? (
-        <Text accessibilityRole="alert" style={s.error}>{t(error)}</Text>
+      <OpeningStatus />
+      {problem || error ? (
+        <Text accessibilityRole="alert" style={s.error}>{t(problem || error)}</Text>
       ) : null}
       <FlatList
         key={columns}
@@ -157,8 +254,9 @@ export function Orders({ openOrder, initialStatus = "new" }) {
           />
         }
         renderItem={({ item }) => (
-          <View style={{ width: columns === 1 ? "100%" : itemWidth }}>
-            <OrderCard order={item} onPress={() => openOrder(item.id)} />
+          <View style={{ width: columns === 1 ? "100%" : itemWidth, gap: 8 }}>
+            <OrderCard order={item} showItems onPress={() => openOrder(item.id)} />
+            <NextStep order={item} busy={busy} action={(path, body, method) => advance(item.id, path, body, method)} />
           </View>
         )}
         ListEmptyComponent={
@@ -200,7 +298,9 @@ export function OrderDetail({ id }) {
   } = useAdminData(`${orderPath(id)}?view=mobile`, 15000);
   const [busy, setBusy] = useState(false),
     [problem, setProblem] = useState(""),
-    [quotes, setQuotes] = useState([]);
+    [quotes, setQuotes] = useState([]),
+    [rejecting, setRejecting] = useState(false);
+  const { data: team } = useAdminData(order?.canAssignCourier ? "/couriers" : null, 15000);
   async function action(path, body = {}, method = "POST") {
     if (busy) return;
     setBusy(true);
@@ -297,23 +397,59 @@ export function OrderDetail({ id }) {
                 }
               />
             )}
+            {order.canCollectOnDelivery && (
+              <Button
+                title={t("Cobrar en la entrega")}
+                disabled={busy}
+                onPress={() =>
+                  confirm(
+                    "Cobrar en la entrega",
+                    "El cliente no ha pagado online. El pedido pasará a cobrarse en efectivo.",
+                    () => action("/collect-on-delivery"),
+                  )
+                }
+              />
+            )}
           </Card>
-          {order.nextStatus && (
-            <Button
-              title={t(order.nextLabel)}
-              disabled={busy}
-              onPress={() =>
-                action("/status", { status: order.nextStatus }, "PATCH")
-              }
-            />
+          <NextStep order={order} busy={busy} action={action} />
+          {order.canEstimate && (
+            <Card>
+              <Text style={s.text}>{t("Cambiar hora prevista: desde ahora")}</Text>
+              <View style={s.wrap}>
+                {order.etaOptions.map((minutes) => (
+                  <Button key={minutes} secondary title={t("{{v0}} min", { v0: minutes })} disabled={busy} onPress={() => action("/estimate", { eta_minutes: minutes })} />
+                ))}
+              </View>
+            </Card>
           )}
-          {order.canCompletePickup && (
+          {!!order.cancel_reason && (
+            <Text style={s.text}>{t("Motivo de la cancelación: {{v0}}", { v0: t(order.cancel_reason) })}</Text>
+          )}
+          {order.cancelledByUber && (
+            <Text accessibilityRole="alert" style={s.error}>{t("Uber ha cancelado el reparto. Elige otro reparto o cancela el pedido.")}</Text>
+          )}
+          {order.canAssignCourier && team?.couriers.length > 0 && (
+            <Card>
+              <Text style={s.heading}>{t(order.courierName ? "Cambiar repartidor" : "Asignar repartidor")}</Text>
+              {team.couriers.filter((courier) => courier.id !== Number(order.courier_id)).map((courier) => (
+                <Button
+                  key={courier.id}
+                  secondary
+                  title={courier.available
+                    ? t("{{v0}} · {{v1}} en curso", { v0: courier.name, v1: courier.activeOrders })
+                    : t("{{v0}} · No disponible", { v0: courier.name })}
+                  disabled={busy || !courier.available}
+                  onPress={() => action("/courier", { courier_id: courier.id })}
+                />
+              ))}
+            </Card>
+          )}
+          {order.canUnassignCourier && (
             <Button
-              title={t("Entregado al cliente")}
+              secondary
+              title={t("Quitar repartidor")}
               disabled={busy}
-              onPress={() =>
-                action("/status", { status: "delivered" }, "PATCH")
-              }
+              onPress={() => action("/courier", {}, "DELETE")}
             />
           )}
           {order.canStartOwnDelivery && (
@@ -325,19 +461,13 @@ export function OrderDetail({ id }) {
               }
             />
           )}
-          {order.canCompleteOwnDelivery && (
-            <Button
-              title={t("Marcar entregado")}
-              disabled={busy}
-              onPress={() =>
-                action("/status", { status: "delivered" }, "PATCH")
-              }
-            />
-          )}
           {order.delivery_method === "delivery" && (
             <Card>
               <Text style={s.heading}>{t("Reparto")}</Text>
               <Text style={s.text}>{t("{{v0}} {{v1}}", { v0: t(order.provider || "Sin proveedor asignado"), v1: t(order.provider_status || "") })}</Text>
+              {!!order.courierName && (
+                <Text style={s.text}>{t("Repartidor: {{v0}}", { v0: order.courierName })}</Text>
+              )}
               {order.delivery?.trackingUrl && (
                 <Button
                   secondary
@@ -355,6 +485,20 @@ export function OrderDetail({ id }) {
                   title={t("Consultar estado del proveedor")}
                   disabled={busy}
                   onPress={() => action("/delivery/sync")}
+                />
+              )}
+              {order.canCancelDelivery && (
+                <Button
+                  danger
+                  title={t("Cancelar reparto de Uber")}
+                  disabled={busy}
+                  onPress={() =>
+                    confirm(
+                      "Cancelar reparto de Uber",
+                      "Uber puede cobrarte por ello. El pedido volverá a «Listo».",
+                      () => action("/delivery/cancel"),
+                    )
+                  }
                 />
               )}
               {order.canQuote && (
@@ -393,14 +537,28 @@ export function OrderDetail({ id }) {
               danger
               title={t("Cancelar pedido")}
               disabled={busy}
-              onPress={() =>
-                confirm(
-                  "Cancelar pedido",
-                  "Se devolverá el pago online cuando corresponda.",
-                  () => action("/status", { status: "cancelled" }, "PATCH"),
-                )
-              }
+              onPress={() => setRejecting(!rejecting)}
             />
+          )}
+          {order.canCancel && rejecting && (
+            <Card>
+              <Text style={s.text}>{t("Motivo que verá el cliente")}</Text>
+              {[...rejectReasons, ""].map((reason) => (
+                <Button
+                  key={reason || "none"}
+                  secondary
+                  title={t(reason || "Sin indicar motivo")}
+                  disabled={busy}
+                  onPress={() =>
+                    confirm(
+                      "Cancelar pedido",
+                      "Se devolverá el pago online cuando corresponda.",
+                      () => action("/status", { status: "cancelled", ...(reason ? { reason } : {}) }, "PATCH"),
+                    )
+                  }
+                />
+              ))}
+            </Card>
           )}
           <Card>
             <Text style={s.heading}>{t("Actividad")}</Text>

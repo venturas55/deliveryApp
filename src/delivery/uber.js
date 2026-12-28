@@ -149,8 +149,6 @@ export function createUberDelivery(config) {
           : {}),
       };
 
-      console.log("=== UBER API QUOTE BODY ===", JSON.stringify(body, null, 2));
-
       const data = await uberFetch(
         config,
         `/v1/customers/${encodeURIComponent(customerId)}/delivery_quotes`,
@@ -175,6 +173,13 @@ export function createUberDelivery(config) {
       return uberFetch(
         config,
         `/v1/customers/${encodeURIComponent(customerId)}/deliveries/${encodeURIComponent(providerOrderId)}`,
+      );
+    },
+    async cancel(providerOrderId) {
+      return uberFetch(
+        config,
+        `/v1/customers/${encodeURIComponent(customerId)}/deliveries/${encodeURIComponent(providerOrderId)}/cancel`,
+        { method: "POST" },
       );
     },
     async create(order, quote) {
@@ -236,7 +241,7 @@ export function createUberDelivery(config) {
                   }
                 : {}),
               manifest_items: order.items.map((item) => ({
-                name: item.product_name,
+                name: item.product_name.slice(0, 120),
                 quantity: item.quantity,
                 size: "small",
               })),

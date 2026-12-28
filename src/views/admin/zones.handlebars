@@ -1,0 +1,44 @@
+<section class="providers-page section-page admin-page">
+  <div class="providers-heading admin-page-header">
+    <div>
+      <p class="eyebrow">REPARTO</p>
+      <h1>Zonas de reparto</h1>
+      <p class="providers-lede">{{#if limited}}Los clientes solo pueden pedir a domicilio en los códigos postales de las zonas activas.{{else}}Ahora no hay límite: se aceptan pedidos a domicilio en cualquier código postal.{{/if}} Los pedidos por teléfono y en mostrador no se bloquean.</p>
+    </div>
+  </div>
+  {{#if saved}}<p class="notice" role="status">Zona guardada.</p>{{/if}}
+
+  {{#each zones}}
+  <section class="provider-panel is-active payment-gateway">
+    <form class="provider-form" method="post" action="/admin/zones/{{id}}">
+      {{> csrf}}
+      <fieldset class="provider-section">
+        <legend>{{name}}</legend>
+        <div class="field-grid">
+          <label>Nombre<input name="name" value="{{name}}" maxlength="100" required></label>
+          <label>Pedido mínimo (€)<input name="min_order" value="{{decimal min_order_cents}}" type="number" min="0" step="0.01" inputmode="decimal"></label>
+        </div>
+        <label>Códigos postales, separados por comas<textarea name="postal_codes" rows="3" maxlength="700">{{postal_codes}}</textarea></label>
+        <label class="toggle-row"><span><strong>Zona activa</strong><small>Desactívala para dejar de repartir aquí.</small></span><input class="toggle-input" name="active" value="1" type="checkbox"{{#if active}} checked{{/if}}><span class="toggle-track" aria-hidden="true"></span></label>
+      </fieldset>
+      <div class="provider-actions"><button class="button-primary" type="submit">Guardar zona</button></div>
+    </form>
+  </section>
+  {{/each}}
+
+  <section class="provider-panel is-active payment-gateway">
+    <form class="provider-form" method="post" action="/admin/zones">
+      {{> csrf}}
+      <input type="hidden" name="active" value="1">
+      <fieldset class="provider-section">
+        <legend>Añadir zona</legend>
+        <div class="field-grid">
+          <label>Nombre<input name="name" maxlength="100" placeholder="Centro" required></label>
+          <label>Pedido mínimo (€)<input name="min_order" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00"></label>
+        </div>
+        <label>Códigos postales, separados por comas<textarea name="postal_codes" rows="3" maxlength="700" placeholder="46001, 46002" required></textarea></label>
+      </fieldset>
+      <div class="provider-actions"><button class="button-primary" type="submit">Añadir zona</button></div>
+    </form>
+  </section>
+</section>

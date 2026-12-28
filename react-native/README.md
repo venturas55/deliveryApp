@@ -181,9 +181,9 @@ Cambios inmediatos JS              Versión compilada
 
 La pantalla de pedidos separa los pedidos en curso del historial (entregados y cancelados). El detalle muestra productos, desglose del importe, dirección, seguimiento disponible y estado del pago.
 
-Los pedidos pendientes o con pago fallido permiten pagar con tarjeta en el navegador mediante Redsys, incluidos los pedidos originalmente en efectivo o con tarjeta al recibir. Al iniciar el pago, el método cambia a online. Los pedidos cancelados, pagados o reembolsados no admiten esta acción.
+Los pedidos pendientes o con pago fallido permiten pagar con tarjeta en el navegador mediante la pasarela elegida por el restaurante (Redsys o Cecabank), incluidos los pedidos originalmente en efectivo o con tarjeta al recibir. Al iniciar el pago, el método cambia a online. Los pedidos cancelados, pagados o reembolsados no admiten esta acción.
 
-Despliega también los cambios del backend. Requiere `PUBLIC_URL`, `REDSYS_MERCHANT_CODE`, `REDSYS_SECRET_KEY` y la notificación pública de Redsys accesible. El enlace de pago caduca en diez minutos; vuelve a abrirlo desde el pedido si caduca. Desde la app, el retorno de Redsys abre la app y actualiza los pedidos; desde la web conserva el retorno a seguimiento web. Únicamente la notificación verificada de Redsys confirma el pago.
+Despliega también los cambios del backend. Requiere `PUBLIC_URL`, una pasarela configurada en Pagos y su notificación pública accesible. El enlace de pago caduca en diez minutos; vuelve a abrirlo desde el pedido si caduca. Desde la app, el retorno del banco abre la app y actualiza los pedidos; desde la web conserva el retorno a seguimiento web. Únicamente la notificación verificada del banco confirma el pago.
 
 
 ### Idioma del dispositivo

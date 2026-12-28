@@ -1,3 +1,4 @@
+import {openingSchema} from "./opening-hours.js";
 export function publicOrigin(value=process.env.PUBLIC_URL){
   try{
     const url=new URL(value);
@@ -36,6 +37,8 @@ export function restaurantSchema(restaurant,image){
       addressRegion:restaurant.delivery_province||undefined,
       postalCode:restaurant.delivery_postal_code||undefined,
       addressCountry:restaurant.delivery_country||undefined}}:{})};
+  const hours=openingSchema(restaurant);
+  if(hours)schema.openingHoursSpecification=hours;
   const lat=restaurant.delivery_latitude,lng=restaurant.delivery_longitude;
   if(lat!=null&&lng!=null&&lat!==""&&lng!==""&&Number.isFinite(Number(lat))&&Number.isFinite(Number(lng))&&Math.abs(Number(lat))<=90&&Math.abs(Number(lng))<=180){
     schema.geo={"@type":"GeoCoordinates",latitude:Number(lat),longitude:Number(lng)};

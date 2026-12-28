@@ -1,7 +1,9 @@
+import { allergenNames, optionsForm, priceCart } from "../services/product-options.js";
 import { Router } from "express";
 import { restaurantLogoUpload, saveRestaurantLogo } from "../services/restaurant-logo-upload.js";
 import { orderNotificationSnapshot } from "../services/order-notifications.js";
 import multer from "multer";
+import QRCode from "qrcode";
 import rateLimit from "express-rate-limit";
 import { signAdmin } from "../auth.js";
 import * as admin from "../controllers/admin.js";
@@ -22,6 +24,11 @@ import {
   readAdminOrderCart,
   writeAdminOrderCart,
 } from "../services/web-session.js";
+import { publicOrigin } from "../services/seo.js";
+import { getRestaurant } from "../services/restaurants.js";
+import { openingStatus, readOpening, weekHours } from "../services/opening-hours.js";
+import { addClosedDay, pauseOrders, removeClosedDay, saveHours } from "../services/opening-settings.js";
+import { localDay } from "../services/order-scheduling.js";
 import { searchAddresses } from "../services/geocoding.js";
 import {
   productImageUpload,
@@ -60,12 +67,12 @@ function parseCustomerEmail(req, res, next) {
 router.get("/admin/login", (req, res) =>
   res.render("admin/login", { title: "Acceso del restaurante" }),
 );
-router.post("/admin/login", loginLimit, async (req, res) => {
+router.post("/admin/login", loginLimit, validateCsrf, async (req, res) => {
   const user = await accounts.loginAdmin(req.body);
   setSession(res, "admin", signAdmin(user));
   res.redirect(303, "/admin/orders");
 });
-router.post("/admin/logout", (req, res) => {
+router.post("/admin/logout", validateCsrf, (req, res) => {
   clearSession(res, "admin");
   res.redirect(303, "/");
 });
@@ -113,6 +120,7 @@ router.get("/admin/orders", async (req, res) => {
     .map(([value, label]) => ({ label, selected: status === value && filter === "all", href: url({ status: value, filter: "all" }) }));
   res.render("admin/orders", {
     title: "Pedidos",
+    opening: openingStatus(await getRestaurant(req.user.restaurant_id)),
     ordersActive: true,
     filter, status, statusFilters, deliveryFilter: delivery,
     deliveryFilters: [["all", "Todos"], ["pickup", "Recogida"], ["delivery", "Reparto"]]
@@ -151,23 +159,13 @@ router.get("/admin/pedidotelefonico", async (req, res) => {
     ? await admin.telephoneCustomer(req.query.phone, req.user.restaurant_id)
     : null;
   const phone = String(req.query.phone || "").slice(0, 40);
-  const cart = readAdminOrderCart(req),
-    quantities = new Map(
-      cart.map((item) => [Number(item.product_id), Number(item.quantity)]),
-    );
-  const cartItems = products
-    .filter((item) => quantities.has(Number(item.id)))
-    .map((item) => ({
-      ...item,
-      quantity: quantities.get(Number(item.id)),
-      line_cents: item.price_cents * quantities.get(Number(item.id)),
-    }));
+  const { lines: cartItems } = priceCart(readAdminOrderCart(req), await admin.adminProductRows(req));
   res.render("admin/admin-order-create", {
     title: "Nuevo pedido",
     pedidotelefonicoActive: true,
     products,
     cartItems,
-    cartTotal: cartItems.reduce((sum, item) => sum + item.line_cents, 0),
+    cartTotal: cartItems.reduce((sum, item) => sum + item.lineTotal, 0),
     phone,
     customer,
     created: req.query.created === "1",
@@ -252,8 +250,9 @@ router.get("/admin/orders/:id", async (req, res) => {
     order.payment_status !== "paid" &&
     !["cancelled", "refunded"].includes(order.payment_status) &&
     order.status !== "cancelled";
-  const event = order.events.find((e) => e.event_type === "delivery.quoted");
-  const payload = event ? JSON.parse(event.payload_json) : null;
+  // Prices asked before cancelling a delivery cannot be used again.
+  const event = order.events.find((e) => ["delivery.quoted", "delivery.released"].includes(e.event_type));
+  const payload = event?.event_type === "delivery.quoted" ? JSON.parse(event.payload_json) : null;
   const quotes = order.canQuote
     ? (payload?.quotes || (payload?.quoteId ? [payload] : [])).filter(
         (item) => item.expiresAt > Date.now(),
@@ -268,15 +267,23 @@ router.get("/admin/orders/:id", async (req, res) => {
       statusLabel: p.ignored ? null : labels[p.status],
       reason: p.reason,
       feeCents: p.feeCents,
+      courier: p.courier,
     };
   });
   for (const item of events)
     if (item.event_type === "payment.manual_paid")
       item.label = "Pago marcado como recibido manualmente";
+  const choosing = order.canStartOwnDelivery || order.canAssignCourier;
+  const couriers = choosing ? await admin.adminCouriers(req) : [];
+  const mode = choosing ? await admin.adminDeliveryMode(req) : null;
   res.render("admin/order", {
     title: "Pedido #" + order.id,
     ordersActive: true,
     order,
+    couriers: couriers.map((courier) => ({ ...courier, selected: courier.id === Number(order.courier_id) })),
+    courierAvailable: couriers.some((courier) => courier.available),
+    ownFirst: mode === "own",
+    externalFirst: mode === "external",
     events,
     quotes,
     quoteErrors,
@@ -293,13 +300,19 @@ router.post("/admin/orders/:id/mark-paid", validateCsrf, async (req, res) => {
   await admin.markOrderPaid(req);
   res.redirect(303, "/admin/orders/" + req.params.id);
 });
-router.post("/admin/orders/:id/:action", async (req, res) => {
+router.post("/admin/orders/:id/:action", validateCsrf, async (req, res) => {
   const operations = {
     status: admin.setOrderStatus,
+    estimate: admin.estimateOrder,
     quote: admin.deliveryQuote,
     dispatch: admin.dispatchDelivery,
     simulate: admin.simulateDelivery,
     sync: admin.syncDelivery,
+    "cancel-delivery": admin.cancelDelivery,
+    "assign-courier": admin.assignOrderCourier,
+    "unassign-courier": admin.unassignOrderCourier,
+    "collect-on-delivery": admin.collectOnDelivery,
+    refund: admin.retryRefund,
   };
   const operation = operations[req.params.action];
   if (!Object.hasOwn(operations, req.params.action))
@@ -307,7 +320,9 @@ router.post("/admin/orders/:id/:action", async (req, res) => {
   if (req.params.action === "dispatch")
     req.body = { provider: req.body.provider, quoteId: req.body.quoteId };
   await operation(req);
-  res.redirect(303, "/admin/orders/" + req.params.id);
+  // The list sends its own address, so that it keeps the filters.
+  const back = String(req.body.return_to || "");
+  res.redirect(303, /^\/admin\/orders\?[^\r\n\\]*$/.test(back) ? back : "/admin/orders/" + req.params.id);
 });
 router.get("/admin/products", async (req, res) => {
   const products = await admin.adminProducts(req);
@@ -332,6 +347,8 @@ router.get("/admin/products", async (req, res) => {
     productsActive: true,
     products,
     product,
+    optionsForm: product.options_form || optionsForm({}),
+    allergens: Object.entries(allergenNames).map(([code, name]) => ({ code, name, checked: product.options_form?.allergens.includes(code) })),
     productCount: products.length,
     activeProductCount: products.filter((item) => Number(item.active) === 1)
       .length,
@@ -346,13 +363,116 @@ router.get("/admin/providers", async (req, res) => {
     restaurantId: req.user.restaurant_id,
   });
 });
-router.post("/admin/providers/:provider", async (req, res) => {
+router.post("/admin/providers/:provider", validateCsrf, async (req, res) => {
   await admin.saveAdminDeliveryProvider(req);
   res.redirect(303, "/admin/providers");
 });
-router.post("/admin/providers/:provider/test", async (req, res) => {
+router.post("/admin/providers/:provider/test", validateCsrf, async (req, res) => {
   await admin.testAdminDeliveryProvider(req);
   res.redirect(303, "/admin/providers");
+});
+async function renderCouriers(req, res, access) {
+  res.render("admin/couriers", {
+    title: "Repartidores",
+    couriersActive: true,
+    mode: await admin.adminDeliveryMode(req),
+    couriers: await admin.adminCouriers(req),
+    saved: req.query.saved === "1",
+    access,
+  });
+}
+router.get("/admin/couriers", (req, res) => renderCouriers(req, res));
+router.post("/admin/couriers/mode", validateCsrf, async (req, res) => {
+  await admin.saveAdminDeliveryMode(req);
+  res.redirect(303, "/admin/couriers?saved=1");
+});
+router.post(["/admin/couriers", "/admin/couriers/:id"], validateCsrf, async (req, res) => {
+  await admin.saveAdminCourier(req);
+  res.redirect(303, "/admin/couriers?saved=1");
+});
+router.post("/admin/couriers/:id/archive", validateCsrf, async (req, res) => {
+  await admin.archiveAdminCourier(req);
+  res.redirect(303, "/admin/couriers?saved=1");
+});
+router.post("/admin/couriers/:id/access", validateCsrf, async (req, res) => {
+  const origin = publicOrigin();
+  if (!origin) return renderCouriers(req, res, { name: "" });
+  const { courier, token } = await admin.createAdminCourierAccess(req);
+  const url = `${origin}/repartidor/acceso/${token}`;
+  // Rendered instead of redirected, so that the link never reaches the history or the logs.
+  res.set("Cache-Control", "no-store");
+  await renderCouriers(req, res, {
+    name: courier.name,
+    url,
+    qr: await QRCode.toDataURL(url, { width: 220, margin: 2 }),
+    whatsapp: `https://wa.me/${courierPhone(courier.phone)}?text=${encodeURIComponent(`Este es tu enlace para ver tus repartos: ${url}`)}`,
+  });
+});
+function courierPhone(phone) {
+  const digits = phone.replace(/\D/g, "").replace(/^00/, "");
+  return digits.length === 9 ? "34" + digits : digits;
+}
+router.get("/admin/payments", async (req, res) => {
+  const origin = publicOrigin();
+  res.render("admin/payments", {
+    title: "Pagos",
+    paymentsActive: true,
+    gateways: (await admin.adminPaymentGateways(req)).map((gateway) => ({
+      ...gateway,
+      notificationUrl: origin ? `${origin}/payment/${gateway.gateway}/notification` : null,
+    })),
+    saved: req.query.saved === "1",
+  });
+});
+router.post("/admin/payments/:gateway", validateCsrf, async (req, res) => {
+  await admin.saveAdminPaymentGateway(req);
+  res.redirect(303, "/admin/payments?saved=1");
+});
+router.post("/admin/payments/:gateway/activate", validateCsrf, async (req, res) => {
+  await admin.activateAdminPaymentGateway(req);
+  res.redirect(303, "/admin/payments?saved=1");
+});
+router.get("/admin/hours", async (req, res) => {
+  const restaurant = await getRestaurant(req.user.restaurant_id);
+  const { closed, days } = readOpening(restaurant), today = localDay(new Date());
+  const week = weekHours(restaurant) || weekHours({ opening_json: '{"days":{}}' });
+  res.render("admin/hours", {
+    title: "Horarios",
+    hoursActive: true,
+    today,
+    enabled: !!days,
+    status: openingStatus(restaurant),
+    week: week.map(({ day, name, shifts: [first = [], second = []] }) => ({ day, name, from1: first[0], to1: first[1], from2: second[0], to2: second[1] })),
+    closed: closed.filter((value) => value >= today).map((value) => ({
+      value,
+      label: new Intl.DateTimeFormat("es-ES", { dateStyle: "full", timeZone: "UTC" }).format(new Date(value)),
+    })),
+    saved: req.query.saved === "1",
+  });
+});
+for (const [path, save] of [
+  ["/admin/hours", (req) => saveHours(req.user.restaurant_id, req.body)],
+  ["/admin/hours/closed", (req) => addClosedDay(req.user.restaurant_id, req.body.day)],
+  ["/admin/hours/closed/remove", (req) => removeClosedDay(req.user.restaurant_id, req.body.day)],
+  ["/admin/hours/pause", (req) => pauseOrders(req.user.restaurant_id, req.body.time)],
+])
+  router.post(path, validateCsrf, async (req, res) => {
+    await save(req);
+    res.redirect(303, "/admin/hours?saved=1");
+  });
+router.get("/admin/zones", async (req, res) => {
+  const zones = await admin.adminDeliveryZones(req);
+  res.render("admin/zones", {
+    title: "Zonas de reparto",
+    zonesActive: true,
+    zones,
+    limited: zones.some((zone) => Number(zone.active) === 1 && zone.postal_codes?.trim()),
+    saved: req.query.saved === "1",
+  });
+});
+router.post(["/admin/zones", "/admin/zones/:id"], validateCsrf, async (req, res) => {
+  await admin.saveAdminDeliveryZone(req);
+  res.redirect(303, "/admin/zones?saved=1");
 });
 function productForm(req) {
   const price = req.body.price;
@@ -363,6 +483,16 @@ function productForm(req) {
     price_cents: Math.round(Number(price) * 100),
     sort_order: Number(req.body.sort_order),
     active: req.body.active === "1" ? 1 : 0,
+    // The form always sends its option fields; other callers may omit them.
+    ...(req.body.option_extras === undefined ? {} : { options_form: {
+      base_size: req.body.option_base_size,
+      sizes: req.body.option_sizes,
+      extras: req.body.option_extras,
+      without: req.body.option_without,
+      allergens: req.body.option_allergens,
+      allergens_reviewed: req.body.option_allergens_reviewed,
+      share_extras: req.body.option_share_extras,
+    } }),
   };
 }
 router.post(
@@ -387,7 +517,7 @@ router.post(
     res.redirect(303, "/admin/products");
   },
 );
-router.post("/admin/products/:id/toggle", async (req, res) => {
+router.post("/admin/products/:id/toggle", validateCsrf, async (req, res) => {
   req.body = { active: Number(req.body.active) };
   await admin.updateProduct(req);
   res.redirect(303, "/admin/products");
@@ -403,7 +533,7 @@ router.get("/admin/products/:id/delete", async (req, res) => {
     product,
   });
 });
-router.post("/admin/products/:id/delete", async (req, res) => {
+router.post("/admin/products/:id/delete", validateCsrf, async (req, res) => {
   await admin.deleteProduct(req);
   res.redirect(303, "/admin/products");
 });
@@ -460,8 +590,7 @@ router.post("/admin/configs/logo", (req, res, next) => {
   await saveRestaurantLogo(req);
   res.redirect(303, "/admin/configs?logo_saved=1");
 });
-router.post("/admin/configs", async (req, res) => {
-  console.log(req.body);
+router.post("/admin/configs", validateCsrf, async (req, res) => {
   await admin.updateAdminConfigs(req);
   res.redirect(303, "/admin/configs?saved=1");
 });

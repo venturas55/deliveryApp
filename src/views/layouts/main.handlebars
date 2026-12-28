@@ -29,6 +29,7 @@
 </head>
 <body class="{{#if clientArea}}client-area{{/if}}{{#if adminArea}} admin-area{{/if}}" data-google-enabled="{{#if googleEnabled}}true{{else}}false{{/if}}"{{#if refresh}} data-refresh="5000"{{/if}}>
   {{> header}}
+  {{#if clientArea}}{{#if customerLoggedIn}}<div class="customer-notices" data-customer-notices data-csrf="{{csrf}}" role="status"></div>{{/if}}{{/if}}
   <main>{{{body}}}</main>
   {{#if clientArea}}
     <footer class="legal-footer">
@@ -78,6 +79,7 @@
   {{/if}}
   <script src="/page-behavior.js" defer></script>
   <script src="/address-picker.js?v=2" defer></script>
+  {{#if clientArea}}{{#if customerLoggedIn}}<script src="/customer-notices.js" defer></script>{{/if}}{{/if}}
   {{#if adminLoggedIn}}{{#if orderNotificationSnapshot}}<script src="/admin-order-sound.js" defer></script>{{/if}}{{/if}}
 </body>
 </html>

@@ -1,8 +1,13 @@
-<section class="card"><h1>Pedido #{{order.id}}</h1><h2>{{order.statusLabel}}</h2>
+<section class="card"><h1>Pedido #{{order.id}}</h1><h2>{{#if order.waitingCourier}}Listo, esperando al repartidor{{else}}{{order.statusLabel}}{{/if}}</h2>
+  {{#if order.progress}}<ol class="order-progress">{{#each order.progress}}<li class="{{#if done}}is-done{{/if}}{{#if current}} is-current{{/if}}"{{#if current}} aria-current="step"{{/if}}>{{label}}</li>{{/each}}</ol>{{/if}}
+  {{#if order.estimatedLabel}}<p class="order-estimate">{{#if (eq order.delivery_method "pickup")}}Listo sobre las{{else}}Llegará sobre las{{/if}} <strong>{{order.estimatedLabel}}</strong></p>{{/if}}
+  {{#if order.cancel_reason}}<p class="notice">{{order.cancel_reason}}</p>{{/if}}
   <p>{{date order.created_at}}</p><p>Hora solicitada: {{order.scheduleLabel}} · Europe/Madrid</p><p><strong>{{#if (eq order.delivery_method "pickup")}}Recogida en local{{else}}Entrega a domicilio{{/if}}</strong></p><p>{{order.delivery_address}}</p>
   <ul>{{#each order.items}}<li>{{quantity}} × {{product_name}} — {{money (multiply quantity unit_price_cents)}}</li>{{/each}}</ul>
   <p>Subtotal: {{money order.subtotal_cents}}{{#if order.discount_cents}}<br>Descuento{{#if order.promo_code}} ({{order.promo_code}}){{/if}}: −{{money order.discount_cents}}{{/if}}<br>Envío: {{money order.delivery_cents}}</p><strong>Total: {{money order.total_cents}}</strong>
-  {{#if order.dropoffEta}}<p>Entrega estimada: {{date order.dropoffEta}}</p>{{/if}}
+  {{#if (eq order.payment_method "online")}}<p>Pago con tarjeta: <strong>{{#if (eq order.payment_status "paid")}}pagado{{else if (eq order.payment_status "refunded")}}devuelto{{else if (eq order.payment_status "refund_pending")}}devolución en curso{{else if (eq order.payment_status "failed")}}no completado{{else}}pendiente{{/if}}</strong></p>
+  {{#if order.canPay}}<p>El restaurante no preparará el pedido hasta que esté pagado. Si acabas de pagar, espera unos segundos a que el banco lo confirme.</p><form method="post" action="/client/orders/{{order.id}}/payment">{{> csrf}}<button>Pagar {{money order.total_cents}}</button></form>{{/if}}{{/if}}
+  {{#if order.courierName}}<p>Tu repartidor: <strong>{{order.courierName}}</strong></p>{{/if}}
   {{#if order.trackingUrl}}<p><a href="{{order.trackingUrl}}" target="_blank" rel="noopener noreferrer">Seguir al repartidor</a></p>{{/if}}
   {{#if order.deliveryVerification}}<p>{{#if (eq order.deliveryVerification.outcome "SUCCESS")}}Entrega verificada{{else}}Verificación de entrega pendiente{{/if}}</p>{{/if}}
   {{#if order.hasDeliveryVerificationQr}}<div class="pickup-label"><h3>Verificación de entrega</h3><img src="/api/customer/orders/{{order.id}}/delivery/qr" width="320" height="320" alt="QR de verificación de entrega del pedido {{order.id}}"><p>Muestra este QR al repartidor cuando llegue para verificar la entrega.</p></div>{{/if}}

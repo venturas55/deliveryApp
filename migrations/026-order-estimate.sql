@@ -1,0 +1,2 @@
+ALTER TABLE orders ADD COLUMN estimated_for DATETIME NULL;
+ALTER TABLE orders ADD COLUMN cancel_reason VARCHAR(200) NULL;

@@ -20,6 +20,8 @@ import useAdminData from "./useAdminData";
 import { adminApi, write } from "./api";
 import { Grid, GRID_GAP, useContentLayout } from "../shared/layout";
 import { productImageUrl } from "../config";
+import ProductOptions, { ALLERGENS, Choice, lineDetails, priceText } from "../shared/ProductOptions";
+import { cartTotal, changeCart, pricedCart, quantityOf } from "../shared/product-lines";
 import CustomerEmail from "./CustomerEmail";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -340,7 +342,10 @@ function ProductEditor({ product, save, cancel, busy }) {
     [category, setCategory] = useState(product.category),
     [description, setDescription] = useState(product.description || ""),
     [imageUrl, setImageUrl] = useState(product.image_url || ""),
+    [options, setOptions] = useState(product.options_form),
     [error, setError] = useState("");
+  const setOption = (key) => (value) =>
+    setOptions((current) => ({ ...current, [key]: value }));
   function submit() {
     if (!/^\d+([.,]\d{1,2})?$/.test(price)) {
       setError("Precio no válido");
@@ -352,6 +357,7 @@ function ProductEditor({ product, save, cancel, busy }) {
       description,
       image_url: imageUrl.trim(),
       price_cents: Math.round(Number(price.replace(",", ".")) * 100),
+      ...(options ? { options_form: options } : {}),
     });
   }
   const imageUri = productImageUrl(imageUrl);
@@ -405,6 +411,66 @@ function ProductEditor({ product, save, cancel, busy }) {
         maxLength={255}
         multiline
       />
+      {options && (
+        <>
+          <Text style={s.heading}>{t("Tamaños, extras e ingredientes")}</Text>
+          <Field
+            label={t("Tamaño del precio de arriba (vacío si solo hay uno)")}
+            value={options.base_size}
+            onChangeText={setOption("base_size")}
+            placeholder={t("Mediana")}
+            maxLength={60}
+          />
+          <Field
+            label={t("Otros tamaños: uno por línea, con su precio completo")}
+            value={options.sizes}
+            onChangeText={setOption("sizes")}
+            placeholder={t("Familiar 15,00")}
+            multiline
+          />
+          <Field
+            label={t("Extras: uno por línea, con lo que suman")}
+            value={options.extras}
+            onChangeText={setOption("extras")}
+            placeholder={t("Bacon 1,50")}
+            multiline
+          />
+          <Choice
+            label={t("Usar estos extras en toda la categoría")}
+            checked={!!options.share_extras}
+            onPress={() => setOption("share_extras")(!options.share_extras)}
+          />
+          <Field
+            label={t("Ingredientes que se pueden quitar, separados por comas")}
+            value={options.without}
+            onChangeText={setOption("without")}
+            multiline
+          />
+          <Text style={s.heading}>{t("Alérgenos")}</Text>
+          {ALLERGENS.map(([code, label]) => {
+            const checked = options.allergens.includes(code);
+            return (
+              <Choice
+                key={code}
+                label={t(label)}
+                checked={checked}
+                onPress={() =>
+                  setOption("allergens")(
+                    checked
+                      ? options.allergens.filter((value) => value !== code)
+                      : [...options.allergens, code],
+                  )
+                }
+              />
+            );
+          })}
+          <Choice
+            label={t("He revisado los alérgenos")}
+            checked={!!options.allergens_reviewed}
+            onPress={() => setOption("allergens_reviewed")(!options.allergens_reviewed)}
+          />
+        </>
+      )}
       <Problem error={error} />
       <Button title={t("Guardar artículo")} disabled={busy} onPress={submit} />
       <Button secondary title={t("Volver")} disabled={busy} onPress={cancel} />
@@ -951,7 +1017,8 @@ export function CreateOrder({ openOrder }) {
   const { color } = useTheme();
   const s = useStyles();
   const [customer, setCustomer] = useState(null),
-    [cart, setCart] = useState({}),
+    [cart, setCart] = useState([]),
+    [choosing, setChoosing] = useState(null),
     [pickup, setPickup] = useState(true),
     [card, setCard] = useState(false),
     [counter, setCounter] = useState(false),
@@ -993,10 +1060,10 @@ export function CreateOrder({ openOrder }) {
     );
   }
   if (!customer) return <Customers selectCustomer={setCustomer} />;
-  const subtotal = products.reduce(
-    (total, product) => total + product.price_cents * (cart[product.id] || 0),
-    0,
-  );
+  const lines = pricedCart(cart, products);
+  const subtotal = cartTotal(lines);
+  const addToCart = (line, delta = 1) =>
+    setCart((current) => changeCart(current, line, delta));
   async function submit() {
     setBusy(true);
     setError("");
@@ -1006,9 +1073,7 @@ export function CreateOrder({ openOrder }) {
         channel: counter ? "counter" : "telephone",
         delivery_method: pickup ? "pickup" : "delivery",
         payment_method: card ? "card_on_delivery" : "cash",
-        items: Object.entries(cart)
-          .filter(([, quantity]) => quantity > 0)
-          .map(([id, quantity]) => ({ product_id: Number(id), quantity })),
+        items: lines.map((item) => item.line),
       });
       openOrder(order.id);
     } catch (failure) {
@@ -1097,35 +1162,31 @@ export function CreateOrder({ openOrder }) {
                     {!!product.description && (
                       <Text style={s.muted}>{product.description}</Text>
                     )}
-                    <Text style={[s.text, { fontWeight: "700" }]}>{t(money(product.price_cents))}</Text>
+                    <Text style={[s.text, { fontWeight: "700" }]}>{priceText(product)}</Text>
+                    {product.hasOptions ? (
+                      <Button
+                        secondary
+                        title={t(quantityOf(cart, product.id) ? "Elegir ({{v0}})" : "Elegir", { v0: quantityOf(cart, product.id) })}
+                        disabled={busy}
+                        onPress={() => setChoosing(product)}
+                      />
+                    ) : (
                     <View style={s.row}>
                       <Button
                         secondary
                         title={t("−")}
-                        disabled={busy || !cart[product.id]}
-                        onPress={() =>
-                          setCart((current) => ({
-                            ...current,
-                            [product.id]: Math.max(
-                              0,
-                              (current[product.id] || 0) - 1,
-                            ),
-                          }))
-                        }
+                        disabled={busy || !quantityOf(cart, product.id)}
+                        onPress={() => addToCart({ product_id: Number(product.id) }, -1)}
                       />
-                      <Text style={s.text}>{t(cart[product.id] || 0)}</Text>
+                      <Text style={s.text}>{quantityOf(cart, product.id)}</Text>
                       <Button
                         secondary
                         title={t("+")}
-                        disabled={busy || cart[product.id] >= 50}
-                        onPress={() =>
-                          setCart((current) => ({
-                            ...current,
-                            [product.id]: (current[product.id] || 0) + 1,
-                          }))
-                        }
+                        disabled={busy || quantityOf(cart, product.id) >= 50}
+                        onPress={() => addToCart({ product_id: Number(product.id) })}
                       />
                     </View>
+                    )}
                   </Card>
                 </View>
               ))}
@@ -1133,14 +1194,32 @@ export function CreateOrder({ openOrder }) {
           </View>
         );
       })}
+      {choosing && (
+        <ProductOptions
+          product={choosing}
+          onClose={() => setChoosing(null)}
+          onAdd={(line) => {
+            addToCart(line);
+            setChoosing(null);
+          }}
+        />
+      )}
       <Card>
         <Text style={s.heading}>{t("Resumen del pedido")}</Text>
-        {products
-          .filter((product) => cart[product.id] > 0)
-          .map((product) => (
-            <Text key={product.id} style={s.text}>{t("{{v0}} × {{v1}} · {{v2}}", { v0: t(cart[product.id]), v1: product.name, v2: t(money(cart[product.id] * product.price_cents)) })}</Text>
+        {lines.map((item) => (
+            <View key={item.key} style={s.row}>
+              <Text style={[s.text, { flex: 1 }]}>{t("{{v0}} × {{v1}} · {{v2}}", { v0: item.quantity, v1: [item.product.name, lineDetails(item)].filter(Boolean).join(", "), v2: money(item.totalCents) })}</Text>
+              <Button
+                secondary
+                size="sm"
+                title={t("−")}
+                accessibilityLabel={t("Quitar una unidad de {{v0}}", { v0: item.product.name })}
+                disabled={busy}
+                onPress={() => addToCart(item.line, -1)}
+              />
+            </View>
           ))}
-        {!subtotal && (
+        {!lines.length && (
           <Text style={s.muted}>{t("Añade artículos para crear el pedido.")}</Text>
         )}
         {[

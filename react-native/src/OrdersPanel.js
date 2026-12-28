@@ -21,6 +21,7 @@ const date = value => {
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toLocaleString(getLocale(), {
     day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
 };
+const clock = value => new Date(value).toLocaleTimeString(getLocale(), {hour:"2-digit",minute:"2-digit",timeZone:"Europe/Madrid"});
 function Action({title,onPress,disabled,secondary}) {
   const { color } = useTheme();
   const s = useThemedStyles(baseStyles);
@@ -57,6 +58,12 @@ const OrdersPanel = forwardRef(function OrdersPanel({token}, ref) {
     const listener=AppState.addEventListener("change",state=>{if(state==="active")refresh();});
     return ()=>{mounted.current=false;listener.remove();};
   },[token]);
+  const following=!!detail && !finished(detail);
+  useEffect(()=>{
+    if(!following)return;
+    const timer=setInterval(()=>{if(AppState.currentState==="active")refresh();},20000);
+    return ()=>clearInterval(timer);
+  },[following,token]);
   async function open(order) {
     selectedRef.current=order.id;
     setSelected(order.id);setDetail(null);setError("");
@@ -112,6 +119,13 @@ const OrdersPanel = forwardRef(function OrdersPanel({token}, ref) {
           {!!error && <Text accessibilityRole="alert" style={s.error}>{t(error)}</Text>}
           {!detail ? <><ActivityIndicator color={color("#9d3d24", "color")}/><Action title={t("Reintentar")} secondary onPress={refresh}/></> : <>
             <Text style={s.badge}>{t(statuses[detail.status] || detail.status)}</Text>
+            {!!detail.progress && <View style={s.progress}>{detail.progress.map(step=>
+              <View key={step.label} style={s.progressStep} accessible accessibilityState={{selected:step.current}} accessibilityLabel={t(step.label)}>
+                <View style={[s.progressBar,(step.done||step.current) && s.progressBarOn]}/>
+                <Text style={[s.progressText,step.current && s.progressTextOn]}>{t(step.label)}</Text>
+              </View>)}</View>}
+            {!!detail.estimated_for && <Text style={s.title}>{t(detail.delivery_method==="pickup"?"Listo sobre las {{v0}}":"Llegará sobre las {{v0}}",{v0:clock(detail.estimated_for)})}</Text>}
+            {!!detail.cancel_reason && <Text style={s.pending}>{t(detail.cancel_reason)}</Text>}
             <Text style={s.muted}>{t(date(detail.created_at))}</Text>
             <Text style={s.muted}>{t("Hora solicitada: {{v0}}", {v0: detail.scheduled_for ? detail.scheduleLabel : t("Lo antes posible")})}</Text>
             <View style={s.card}><Text style={s.title}>{t("Productos")}</Text>
@@ -125,14 +139,14 @@ const OrdersPanel = forwardRef(function OrdersPanel({token}, ref) {
             </View>
             <View style={s.card}><Text style={s.title}>{t(detail.delivery_method==="pickup"?"Recogida en local":"Entrega a domicilio")}</Text>
               <Text style={s.muted}>{detail.delivery_address}</Text>
-              {!!detail.dropoffEta && <Text style={s.muted}>{t("Entrega estimada: {{v0}}", { v0: t(date(detail.dropoffEta)) })}</Text>}
+              {!!detail.courierName && <Text style={s.muted}>{t("Tu repartidor: {{v0}}", { v0: detail.courierName })}</Text>}
               {!!detail.returnPending && <Text style={s.pending}>{t("Devolución al restaurante en curso")}</Text>}
               {!!detail.trackingUrl && <Action title={t("Seguir reparto")} secondary onPress={track}/>}</View>
             <View style={s.card}><Text style={s.title}>{t("Pago")}</Text>
               <Text style={detail.payment_status==="paid"?s.paid:s.pending}>{t(payments[detail.payment_status] || detail.payment_status)}</Text>
               <Text style={s.muted}>{t(methods[detail.payment_method] || detail.payment_method)}</Text>
               {!!detail.paid_at && <Text style={s.muted}>{t("Pagado: {{v0}}", { v0: t(date(detail.paid_at)) })}</Text>}
-              {detail.canPay && <><Text style={s.muted}>{t("Paga con tarjeta en Redsys. Al continuar, el método de pago cambia a online.")}</Text>
+              {detail.canPay && <><Text style={s.muted}>{t("Paga con tarjeta en la página del banco. Al continuar, el método de pago cambia a online.")}</Text>
                 <Action title={t(busy?"Abriendo pago…":`Pagar ${money(detail.total_cents)}`)} onPress={pay} disabled={busy}/>
                 <Text style={s.muted}>{t("Tras pagar, vuelve a la app. La confirmación puede tardar unos segundos.")}</Text></>}
             </View>
@@ -147,6 +161,9 @@ const OrdersPanel = forwardRef(function OrdersPanel({token}, ref) {
 export default OrdersPanel;
 
 const baseStyles = StyleSheet.create({
+  progress:{flexDirection:"row",gap:4},progressStep:{flex:1,gap:6},
+  progressBar:{height:6,borderRadius:3,backgroundColor:"#e4ded3"},progressBarOn:{backgroundColor:"#9d3d24"},
+  progressText:{fontSize:12,textAlign:"center",color:"#777067"},progressTextOn:{fontWeight:"700",color:"#332820"},
   heading:{fontSize:24,fontWeight:"800",color:"#392d27"},title:{fontSize:16,fontWeight:"700",color:"#392d27"},
   muted:{color:"#777067",lineHeight:21,marginTop:6},tabs:{flexDirection:"row",backgroundColor:"#e9e3d9",borderRadius:14,padding:4,marginTop:20},
   tab:{flex:1,padding:12,borderRadius:11,alignItems:"center"},tabSelected:{backgroundColor:"#9d3d24"},tabText:{fontWeight:"700",color:"#716a61"},

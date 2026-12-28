@@ -1,3 +1,4 @@
+import { changeCart, configureProduct, optionsForm, parseOptionsForm, publicProduct, replaceExtras } from "../services/product-options.js";
 import { query, transaction } from "../db.js";
 import { orderSchedule } from "../services/order-scheduling.js";
 import { associateCustomer, customerMembership } from "../services/restaurant-customers.js";
@@ -6,6 +7,7 @@ import QRCode from "qrcode";
 import {
   normalizeDelivery,
   applyDeliveryUpdate,
+  releaseDelivery,
   deliveryView,
 } from "../services/delivery-tracking.js";
 import {
@@ -21,7 +23,25 @@ import {
   providerFields,
   saveDeliveryProvider,
 } from "../services/delivery-config.js";
-import { refundOrderPayment } from "./redsys-payments.js";
+import { refundOrderPayment, refundUnwantedPayments, unwantedPayments } from "./payments.js";
+import {
+  activatePaymentGateway,
+  getPaymentGateways,
+  savePaymentGateway,
+} from "../services/payment-config.js";
+import { getDeliveryZones, saveDeliveryZone } from "../services/delivery-zones.js";
+import { parseCancelReason, parseEstimate } from "../services/order-progress.js";
+import {
+  archiveCourier,
+  assignCourier,
+  createCourierAccess,
+  getCouriers,
+  getDeliveryMode,
+  saveCourier,
+  saveDeliveryMode,
+  unassignCourier,
+} from "../services/couriers.js";
+import { getRestaurant } from "../services/restaurants.js";
 import { createHash, randomBytes } from "node:crypto";
 import { emailValue, validEmail } from "./accounts.js";
 import { readAdminOrderCart } from "../services/web-session.js";
@@ -147,31 +167,15 @@ export async function createAdminCustomer(req) {
 
 export async function updateAdminOrderCart(req) {
   const cart = readAdminOrderCart(req),
-    action = req.body.action,
     id = Number(req.body.product_id);
-  if (
-    !Number.isInteger(id) ||
-    id < 1 ||
-    !["add", "decrease", "remove"].includes(action)
-  )
+  if (!Number.isInteger(id) || id < 1)
     throw orderError(400, "Acción de carrito no válida");
   const products = await query(
-    "SELECT id FROM products WHERE id=? AND restaurant_id=? AND active=1",
+    "SELECT * FROM products WHERE id=? AND restaurant_id=? AND active=1",
     [id, req.user.restaurant_id],
   );
   if (!products.length) throw orderError(404, "Artículo no disponible");
-  let item = cart.find((entry) => Number(entry.product_id) === id);
-  if (action === "remove")
-    return cart.filter((entry) => Number(entry.product_id) !== id);
-  if (!item && action === "add") cart.push({ product_id: id, quantity: 1 });
-  else if (item) {
-    item.quantity += action === "add" ? 1 : -1;
-    if (item.quantity <= 0)
-      return cart.filter((entry) => Number(entry.product_id) !== id);
-    if (item.quantity > 50)
-      throw orderError(400, "Máximo 50 unidades por artículo");
-  }
-  return cart;
+  return changeCart(cart, products[0], req.body);
 }
 
 export async function createAdminOrder(req, suppliedCart) {
@@ -191,7 +195,7 @@ export async function createAdminOrder(req, suppliedCart) {
   const cart = suppliedCart ?? readAdminOrderCart(req);
   if (!cart.length) throw orderError(400, "Añade artículos al carrito");
   const products = await query(
-    `SELECT id,name,price_cents FROM products WHERE restaurant_id=? AND active=1 AND id IN (${cart.map(() => "?").join(",")})`,
+    `SELECT id,name,price_cents,options_json FROM products WHERE restaurant_id=? AND active=1 AND id IN (${cart.map(() => "?").join(",")})`,
     [restaurantId, ...cart.map((item) => item.product_id)],
   );
   const productMap = new Map(products.map((item) => [Number(item.id), item]));
@@ -206,8 +210,9 @@ export async function createAdminOrder(req, suppliedCart) {
       quantity > 50
     )
       throw orderError(400, "Revisa el carrito");
-    subtotal += product.price_cents * quantity;
-    return { ...product, quantity };
+    const { name, unit_price_cents } = configureProduct(product, item);
+    subtotal += unit_price_cents * quantity;
+    return { id: product.id, name, price_cents: unit_price_cents, quantity };
   });
   let address = customer.delivery_place_id
     ? {
@@ -239,10 +244,11 @@ export async function createAdminOrder(req, suppliedCart) {
     deliveryMethod === "pickup"
       ? "Recogida en local"
       : address.formatted_address;
+  const restaurant = await getRestaurant(restaurantId);
   const delivery =
     deliveryMethod === "delivery" &&
-    subtotal < Number(process.env.FREE_DELIVERY_FROM_CENTS || 3000)
-      ? Number(process.env.DELIVERY_BASE_CENTS || 399)
+    subtotal < Number(restaurant?.free_delivery_from_cents ?? process.env.FREE_DELIVERY_FROM_CENTS ?? 3000)
+      ? Number(restaurant?.delivery_base_cents ?? process.env.DELIVERY_BASE_CENTS ?? 399)
       : 0;
   return transaction(async (c) => {
     const result = await c.query(
@@ -358,6 +364,8 @@ function productData(body, partial = false) {
       throw orderError(400, "Disponibilidad inválida");
     data.active = Number(value);
   }
+  if (body.options_form !== undefined)
+    data.options_json = parseOptionsForm(body.options_form);
   if (!Object.keys(data).length)
     throw orderError(400, "No hay cambios que guardar");
   return data;
@@ -520,13 +528,20 @@ export async function adminOrders(req) {
     params.push(...methods);
   }
   const orders = await query(
-    `SELECT orders.*,DATE_FORMAT(scheduled_for,'%Y-%m-%dT%H:%i:%sZ') AS scheduled_for_utc,
+    `SELECT orders.*,DATE_FORMAT(scheduled_for,'%Y-%m-%dT%H:%i:%sZ') AS scheduled_for_utc,DATE_FORMAT(estimated_for,'%Y-%m-%dT%H:%i:%sZ') AS estimated_for_utc,
       (SELECT c.profile_image_url FROM customers c WHERE c.id=orders.customer_id) AS customer_profile_image_url
     FROM orders WHERE restaurant_id=?${clause} ORDER BY id DESC LIMIT 200`,
     params,
   );
-  return orders.map(({scheduled_for_utc,...order}) => ({
+  const items = orders.length
+    ? await query(`SELECT * FROM order_items WHERE order_id IN (${orders.map(() => "?").join(",")}) ORDER BY id`, orders.map((order) => order.id))
+    : [];
+  const itemsByOrder = new Map(orders.map((order) => [String(order.id), []]));
+  for (const item of items) itemsByOrder.get(String(item.order_id)).push(item);
+  return orders.map(({scheduled_for_utc,estimated_for_utc,...order}) => ({
     ...order,
+    estimated_for: estimated_for_utc,
+    items: itemsByOrder.get(String(order.id)),
     scheduled_for: scheduled_for_utc,
     ...orderSchedule({scheduled_for: scheduled_for_utc}),
     customer_initials: String(order.customer_name || "?")
@@ -623,7 +638,7 @@ export async function adminOrderStats(req) {
 
 export async function adminOrder(req) {
   const rows = await query(
-    "SELECT orders.*,DATE_FORMAT(scheduled_for,'%Y-%m-%dT%H:%i:%sZ') AS scheduled_for_utc FROM orders WHERE id=? AND restaurant_id=?",
+    "SELECT orders.*,DATE_FORMAT(scheduled_for,'%Y-%m-%dT%H:%i:%sZ') AS scheduled_for_utc,DATE_FORMAT(estimated_for,'%Y-%m-%dT%H:%i:%sZ') AS estimated_for_utc,(SELECT name FROM couriers c WHERE c.id=orders.courier_id) AS courierName FROM orders WHERE id=? AND restaurant_id=?",
     [req.params.id, req.user.restaurant_id],
   );
   if (!rows.length) throw httpError(404, "Pedido no encontrado");
@@ -634,9 +649,36 @@ export async function adminOrder(req) {
     "SELECT event_type,payload_json,created_at FROM order_events WHERE order_id=? ORDER BY id DESC",
     [req.params.id],
   );
-  const {scheduled_for_utc,...order}=rows[0];
-  return { ...order, scheduled_for: scheduled_for_utc, ...orderSchedule({scheduled_for: scheduled_for_utc}), items, events };
+  const {scheduled_for_utc,estimated_for_utc,...order}=rows[0];
+  const unwanted = await unwantedPayments(req.params.id, req.user.restaurant_id);
+  return { ...order, estimated_for: estimated_for_utc, scheduled_for: scheduled_for_utc, ...orderSchedule({scheduled_for: scheduled_for_utc}), items, events,
+    unwanted_payment_cents: unwanted.reduce((sum, attempt) => sum + Number(attempt.amount_cents), 0) };
 }
+
+// An online order that was never paid can go ahead if the restaurant charges it on delivery.
+export async function collectOnDelivery(req) {
+  return changeOrder(req, async (c, order) => {
+    if (order.payment_method !== "online" || !["pending", "failed"].includes(order.payment_status) ||
+        ["delivered", "cancelled"].includes(order.status))
+      throw orderError(409, "Este pedido no admite cambiar el cobro a la entrega");
+    await c.query("UPDATE orders SET payment_method='cash',payment_status='pending',redsys_order=NULL,payment_gateway=NULL WHERE id=?", [order.id]);
+    await logEvent(c, order.id, "payment.collect_on_delivery", { admin_id: req.user.sub });
+    return { ok: true };
+  });
+}
+
+export async function retryRefund(req) {
+  await refundUnwantedPayments(req.params.id, req.user.restaurant_id);
+}
+
+export const adminPaymentGateways = (req) => getPaymentGateways(req.user.restaurant_id);
+export const saveAdminPaymentGateway = (req) =>
+  savePaymentGateway(req.user.restaurant_id, req.params.gateway, req.body);
+export const activateAdminPaymentGateway = (req) =>
+  activatePaymentGateway(req.user.restaurant_id, req.params.gateway);
+export const adminDeliveryZones = (req) => getDeliveryZones(req.user.restaurant_id);
+export const saveAdminDeliveryZone = (req) =>
+  saveDeliveryZone(req.user.restaurant_id, req.params.id, req.body);
 
 export async function markOrderPaid(req) {
   return changeOrder(req, async (c, order) => {
@@ -662,6 +704,7 @@ export async function setOrderStatus(req) {
     accepted: ["preparing", "cancelled"],
     preparing: ["ready", "cancelled"],
     ready: ["cancelled", "out_for_delivery"],
+    courier_assigned: ["out_for_delivery"],
     out_for_delivery: ["delivered"],
   };
 
@@ -680,10 +723,13 @@ export async function setOrderStatus(req) {
     throw orderError(400, "Estado no permitido");
   }
 
+  const estimate = status === "accepted" ? parseEstimate(req.body.eta_minutes) : null;
+  const reason = status === "cancelled" ? parseCancelReason(req.body) : null;
+
   /*
    * Si el administrador está rechazando
    * el pedido, comprobamos primero si
-   * tenemos que devolver un pago Redsys.
+   * tenemos que devolver un pago con tarjeta.
    */
   if (status === "cancelled") {
     // Authorize before initiating an external refund.
@@ -697,7 +743,7 @@ export async function setOrderStatus(req) {
    * Solo llegamos aquí si:
    *
    * - no necesitaba devolución, o
-   * - Redsys confirmó la devolución.
+   * - la pasarela confirmó la devolución.
    */
   await changeOrder(req, async (c, order) => {
     const completePickup = order.delivery_method === "pickup" && order.status === "ready" && status === "delivered";
@@ -706,6 +752,13 @@ export async function setOrderStatus(req) {
         409,
         "El pedido ya ha cambiado o no permite esta transición",
       );
+    }
+    if (order.payment_method === "online") {
+      if (status === "accepted" && order.payment_status !== "paid")
+        throw orderError(409, "Este pedido todavía no está pagado. Espera al pago o cámbialo a cobro en la entrega.");
+      // The payment arrived while the order was being cancelled.
+      if (status === "cancelled" && ["paid", "refund_pending"].includes(order.payment_status))
+        throw orderError(409, "Acaba de cambiar el pago de este pedido. Recarga y vuelve a cancelarlo para devolverlo.");
     }
 
     if (status === "out_for_delivery" && order.delivery_method === "pickup")
@@ -718,6 +771,10 @@ export async function setOrderStatus(req) {
         "UPDATE orders SET status=?,provider='own',provider_status=? WHERE id=?",
         [status, status, order.id],
       );
+    } else if (status === "out_for_delivery") {
+      if (order.provider !== "own")
+        throw orderError(409, "La recogida de un reparto externo la confirma el proveedor");
+      await c.query("UPDATE orders SET status=?,provider_status=? WHERE id=?", [status, status, order.id]);
     } else if (completePickup) {
       await c.query("UPDATE orders SET status=? WHERE id=?", [status, order.id]);
     } else if (status === "delivered") {
@@ -734,35 +791,35 @@ export async function setOrderStatus(req) {
     } else {
       await c.query(
         `UPDATE orders
-         SET status = ?
+         SET status = ?,
+             estimated_for = COALESCE(?, estimated_for),
+             cancel_reason = ?
          WHERE id = ?`,
-        [status, order.id],
+        [status, estimate, reason, order.id],
       );
     }
 
     await logEvent(c, order.id, "status.changed", {
       from: order.status,
       status,
+      ...(reason ? { reason } : {}),
     });
-
-    /*
-     * Dejamos además constancia
-     * explícita de la devolución.
-     */
-    if (
-      status === "cancelled" &&
-      order.payment_method === "online" &&
-      order.payment_status === "refunded"
-    ) {
-      await logEvent(c, order.id, "payment.refunded", {
-        amountCents: order.refund_amount_cents,
-      });
-    }
   });
 
   return {
     ok: true,
   };
+}
+export async function estimateOrder(req) {
+  const estimate = parseEstimate(req.body?.eta_minutes);
+  if (!estimate) throw orderError(400, "Indica cuántos minutos faltan");
+  await changeOrder(req, async (c, order) => {
+    if (!["accepted", "preparing", "ready"].includes(order.status))
+      throw orderError(409, "La hora estimada ya no se puede cambiar");
+    await c.query("UPDATE orders SET estimated_for=? WHERE id=?", [estimate, order.id]);
+    await logEvent(c, order.id, "order.estimated", { status: order.status, minutes: Number(req.body.eta_minutes) });
+  });
+  return { ok: true };
 }
 export async function deliveryQuote(req) {
   const quote = await changeOrder(req, async (c, order) => {
@@ -775,18 +832,6 @@ export async function deliveryQuote(req) {
     const results = await Promise.all(
       providers.map(async (provider) => {
         try {
-          console.log("=== DELIVERY QUOTE ===");
-          console.log(
-            "ORDER ENVIADO AL PROVIDER:",
-            JSON.stringify(
-              { ...order, items },
-              (key, value) =>
-                typeof value === "bigint"
-                  ? value.toString()
-                  : value,
-              2
-            )
-          );
           const result = await provider.quote({ ...order, items });
           return {
             ...result,
@@ -841,8 +886,8 @@ export async function dispatchDelivery(req) {
   const delivery = await changeOrder(req, async (c, order) => {
     deliveryReady(order);
     const events = await c.query(
-      "SELECT payload_json FROM order_events WHERE order_id=? AND event_type='delivery.quoted' ORDER BY id DESC LIMIT 1",
-      [order.id],
+      "SELECT payload_json FROM order_events WHERE order_id=? AND event_type='delivery.quoted' AND id>(SELECT COALESCE(MAX(id),0) FROM order_events WHERE order_id=? AND event_type='delivery.released') ORDER BY id DESC LIMIT 1",
+      [order.id, order.id],
     );
     const stored = events.length ? JSON.parse(events[0].payload_json) : null;
     const quote = stored?.quotes
@@ -908,6 +953,44 @@ export async function dispatchDelivery(req) {
     return delivery;
   });
   return delivery;
+}
+
+// Uber gives the order back: it can then go with another courier, or be cancelled and refunded.
+export async function cancelDelivery(req) {
+  return changeOrder(req, async (c, order) => {
+    if (order.provider !== "uber" || !order.provider_order_id ||
+        !["delivery_requested", "courier_assigned"].includes(order.status))
+      throw orderError(409, "Solo se puede cancelar un reparto de Uber antes de la recogida");
+    const provider = await getConfiguredDeliveryProvider(order.restaurant_id, "uber", true);
+    let delivery;
+    try {
+      delivery = await provider.cancel(order.provider_order_id);
+    } catch (error) {
+      if (error.message.includes("noncancelable_delivery"))
+        throw orderError(409, "Uber ya no permite cancelar este reparto. Consulta su estado.");
+      console.error("Cancelación de Uber sin confirmar:", { orderId: String(order.id), error: error.message.slice(0, 200) });
+      throw orderError(409, "Uber no ha confirmado la cancelación. Consulta su estado antes de volver a intentarlo.");
+    }
+    if (delivery?.status !== "canceled")
+      throw orderError(409, "Uber no ha confirmado la cancelación. Consulta su estado antes de volver a intentarlo.");
+    await releaseDelivery(c, order);
+    return { ok: true };
+  });
+}
+
+export const adminCouriers = (req) => getCouriers(req.user.restaurant_id);
+export const adminDeliveryMode = (req) => getDeliveryMode(req.user.restaurant_id);
+export const saveAdminDeliveryMode = (req) => saveDeliveryMode(req.user.restaurant_id, req.body?.mode);
+export const saveAdminCourier = (req) => saveCourier(req.user.restaurant_id, req.params.id, req.body);
+export const archiveAdminCourier = (req) => archiveCourier(req.user.restaurant_id, req.params.id);
+export const createAdminCourierAccess = (req) => createCourierAccess(req.user.restaurant_id, req.params.id);
+export async function assignOrderCourier(req) {
+  await changeOrder(req, (c, order) => assignCourier(c, order, req.body));
+  return { ok: true };
+}
+export async function unassignOrderCourier(req) {
+  await changeOrder(req, unassignCourier);
+  return { ok: true };
 }
 
 export async function syncDelivery(req) {
@@ -1033,9 +1116,10 @@ export async function createProduct(req) {
     sort_order,
     image_url,
     image_description,
+    options_json = null,
   } = productData(req.body);
   const result = await query(
-    "INSERT INTO products(restaurant_id,category,name,description,price_cents,active,sort_order,image_url,image_description) VALUES(?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO products(restaurant_id,category,name,description,price_cents,active,sort_order,image_url,image_description,options_json) VALUES(?,?,?,?,?,?,?,?,?,?)",
     [
       req.user.restaurant_id,
       category,
@@ -1046,8 +1130,10 @@ export async function createProduct(req) {
       sort_order,
       image_url,
       image_description,
+      options_json,
     ],
   );
+  await shareExtras(req, result.insertId);
   return { id: Number(result.insertId) };
 }
 
@@ -1066,7 +1152,18 @@ export async function updateProduct(req) {
     );
     if (!existing.length) throw orderError(404, "Producto no encontrado");
   }
+  await shareExtras(req, req.params.id);
   return { ok: true };
+}
+
+async function shareExtras(req, id) {
+  if (![true, "1"].includes(req.body.options_form?.share_extras)) return;
+  await transaction(async (c) => {
+    const [source] = await c.query("SELECT * FROM products WHERE id=? AND restaurant_id=?", [id, req.user.restaurant_id]);
+    const others = await c.query("SELECT * FROM products WHERE restaurant_id=? AND category=? AND id<>? FOR UPDATE", [req.user.restaurant_id, source.category, id]);
+    for (const product of others)
+      await c.query("UPDATE products SET options_json=? WHERE id=?", [replaceExtras(product, source), product.id]);
+  });
 }
 
 export async function deleteProduct(req) {
@@ -1079,11 +1176,18 @@ export async function deleteProduct(req) {
   return { ok: true };
 }
 
+export const adminProductRows = (req) =>
+  query(
+    "SELECT * FROM products WHERE restaurant_id=? AND active=1",
+    [req.user.restaurant_id],
+  );
+
 export async function adminProducts(req) {
-  return query(
+  const products = await query(
     "SELECT * FROM products WHERE restaurant_id=? ORDER BY category,sort_order,id",
     [req.user.restaurant_id],
   );
+  return products.map((product) => ({ ...publicProduct(product), options_form: optionsForm(product) }));
 }
 
 export async function adminDeliveryProviders(req) {
@@ -1207,18 +1311,14 @@ export async function updateAdminConfigs(req) {
 
   const data = configsData(body, true);
 
-  console.log("CONFIG ACTUALIZADA:", data);
-
   const fields = Object.keys(data);
 
-  const result = await query(
+  await query(
     `UPDATE restaurants
      SET ${fields.map((field) => `${field}=?`).join(", ")}
      WHERE id=?`,
     [...Object.values(data), req.user.restaurant_id],
   );
-
-  console.log("FILAS MODIFICADAS:", result.affectedRows);
 
   return { ok: true };
 }

@@ -4,6 +4,7 @@ import {getRestaurant} from "../services/restaurants.js";
 import {webSession} from "../services/web-session.js";
 import clientPages from "./client-pages.js";
 import adminPages from "./admin-pages.js";
+import courierPages from "./courier-pages.js";
 const router=Router();
 
 router.use(webSession);
@@ -18,6 +19,7 @@ router.use(async(req,res,next)=>{
   next();
 });
 
+router.use(courierPages);
 router.use(clientPages);
 router.use(adminPages);
 export default router;

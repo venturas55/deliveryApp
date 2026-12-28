@@ -1,12 +1,13 @@
 <section>
-  <div class="store-intro"><p class="eyebrow">PEDIDOS A DOMICILIO</p><h1>Carta de {{restaurant.name}}{{#if restaurant.delivery_city}} en {{restaurant.delivery_city}}{{/if}}</h1><p>Explora nuestra carta y prepara tu pedido. Nosotros nos encargamos de cocinarlo.</p></div>
+  <div class="store-intro"><p class="eyebrow">PEDIDOS A DOMICILIO</p><h1>Carta de {{restaurant.name}}{{#if restaurant.delivery_city}} en {{restaurant.delivery_city}}{{/if}}</h1><p>Explora nuestra carta y prepara tu pedido. Nosotros nos encargamos de cocinarlo.</p><p class="allergens">Si tienes alguna alergia, revisa la ficha de cada artículo o pregunta al restaurante.</p>
+    {{#if opening.message}}<p class="store-closed" role="status"><strong>{{opening.message}}</strong>{{#if timeSlots.length}} Puedes dejar tu pedido programado para hoy.{{/if}}</p>{{/if}}</div>
   {{#if categories.length}}<nav class="category-navigation" aria-label="Categorías de la carta">{{#each categories}}<a href="#category-{{@index}}">{{name}}</a>{{/each}}</nav>{{/if}}
   <div id="menu">
     {{#each categories}}
       <section class="menu-category" id="category-{{@index}}">
         <h2>{{name}}</h2>
       {{#each products}}
-        <article><div><h3>{{name}}</h3><p>{{description}}</p></div><strong>{{money price_cents}}</strong>
+        <article id="product-{{id}}"><div><h3>{{name}}</h3><p>{{description}}</p>{{#if options.allergens.length}}<p class="allergens">Alérgenos: {{#each options.allergens}}{{#unless @first}}, {{/unless}}{{name}}{{/each}}</p>{{/if}}</div><strong>{{#if fromPriceCents}}<small>Desde</small> {{money fromPriceCents}}{{else}}{{money price_cents}}{{/if}}</strong>
         <a href="/product/{{id}}">
 
         {{#if image_url}}
@@ -19,7 +20,7 @@
           {{/if}}
           </a>
 
-          <form method="post" action="/cart">{{> csrf}}<input type="hidden" name="product_id" value="{{id}}"><button name="action" value="add">Añadir</button></form>
+          {{#if hasOptions}}<a class="choose-options" href="/product/{{id}}">Elegir{{#if inCart}} <span class="in-cart">{{inCart}}</span>{{/if}}<span class="visually-hidden"> opciones de {{name}}</span></a>{{else}}<form method="post" action="/cart">{{> csrf}}<input type="hidden" name="product_id" value="{{id}}"><input type="hidden" name="from" value="menu"><button name="action" value="add" aria-label="Añadir {{name}}">Añadir{{#if inCart}} <span class="in-cart">{{inCart}}</span>{{/if}}</button></form>{{/if}}
         </article>
       {{/each}}</section>
     {{else}}<p>La carta no tiene artículos disponibles.</p>{{/each}}
@@ -42,6 +43,7 @@
         <div><span>Ciudad</span><strong>{{restaurantContact.city}}</strong></div>
       {{/if}}
     </address>
+    {{#if weekHours}}<div class="store-hours"><h3>Horario</h3><dl>{{#each weekHours}}<div><dt>{{name}}</dt><dd>{{label}}</dd></div>{{/each}}</dl></div>{{/if}}
     {{#if restaurantContact.mapEmbedUrl}}
       <div class="restaurant-contact__map" data-google-map data-map-url="{{restaurantContact.mapEmbedUrl}}" data-map-title="Ubicación de {{restaurantContact.name}} en Google Maps">
         <p>El mapa externo está desactivado.</p>
@@ -107,10 +109,11 @@
         </span>
     </label>
 </div>
+  {{#if cartChanged}}<p class="notice" role="status">Hemos quitado de tu pedido artículos que ya no están disponibles o han cambiado.</p>{{/if}}
   <div id="cart">
     {{#each cart}}
       <div class="cart-item"><strong>{{name}}</strong><p>{{quantity}} × {{money price_cents}} · {{money lineTotal}}</p>
-        <form method="post" action="/cart" class="inline-form">{{> csrf}}<input type="hidden" name="product_id" value="{{id}}"><button name="action" value="decrease" aria-label="Reducir {{name}}">−</button><button name="action" value="add" aria-label="Añadir {{name}}">+</button><button name="action" value="remove">Quitar</button></form>
+        <form method="post" action="/cart" class="inline-form">{{> csrf}}<input type="hidden" name="product_id" value="{{id}}"><input type="hidden" name="line" value="{{line}}"><button name="action" value="decrease" aria-label="Reducir {{name}}">−</button><button name="action" value="add" aria-label="Añadir {{name}}">+</button><button name="action" value="remove">Quitar</button></form>
       </div>
     {{else}}<div class="cart-empty"><strong>¿Qué te apetece hoy?</strong><p>Añade tus favoritos de la carta.<br>Tu pedido aparecerá aquí.</p></div>{{/each}}
   </div>
@@ -167,26 +170,33 @@
           {{> client/address-picker}}
         </div>
         <label>Hora solicitada (hoy · Europe/Madrid)
-          <select name="scheduled_for">
-            <option value="">Lo antes posible</option>
+          <select name="scheduled_for"{{#unless opening.open}} required{{/unless}}>
+            {{#if opening.open}}<option value="">Lo antes posible</option>{{else}}<option value="">Elige una hora</option>{{/if}}
             {{#each timeSlots}}<option value="{{value}}">{{label}}</option>{{/each}}
           </select>
         </label>
         <label>Forma de pago
           <select name="payment_method">
-            <option value="online">Tarjeta</option>
+            {{#if onlinePayment}}<option value="online">Tarjeta</option>{{/if}}
             <option value="cash">Efectivo</option>
             {{#if walletsEnabled}}<option value="wallet">Google Pay / Apple Pay</option>{{/if}}
             {{!-- <option value="card_on_delivery">Al entregar</option> --}}
           </select>
         </label>
         {{#if walletsEnabled}}<p>Con Google Pay / Apple Pay podrás elegir una tarjeta guardada en la pantalla de pago seguro, según tu dispositivo.</p>{{/if}}
-        <button>Confirmar pedido</button>
+        {{#if canOrder}}<button>Confirmar pedido</button>{{else}}<p class="notice" role="status">{{opening.message}}</p><button disabled>Confirmar pedido</button>{{/if}}
       </form>
     {{else}}<a class="primary-link" href="/client/login?next=/">Acceder y continuar</a><p class="cart-login-note">Inicia sesión o crea tu cuenta para confirmar. Conservaremos tu carrito.</p>{{/if}}
   {{/if}}
 </aside>
+{{#if cart.length}}<a class="cart-bar" href="#cartPanel" data-cart-bar><span>{{cartCount}} {{#if (eq cartCount 1)}}artículo{{else}}artículos{{/if}} · {{money subtotal}}</span><strong>Ver pedido</strong></a>{{/if}}
 <script>
+(()=>{
+    // The bar is only useful while the cart is off screen.
+    const bar=document.querySelector('[data-cart-bar]'),panel=document.querySelector('#cartPanel');
+    if(bar&&panel&&'IntersectionObserver' in window)
+        new IntersectionObserver(([entry])=>bar.classList.toggle('is-hidden',entry.isIntersecting)).observe(panel);
+})();
 document.addEventListener('DOMContentLoaded', () => {
 
     const deliveryMethods =

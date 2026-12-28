@@ -1,0 +1,32 @@
+<header>
+  <div><strong>{{courier.name}}</strong><span>{{courier.restaurantName}}</span></div>
+  <form method="post" action="/repartidor/disponible">{{> csrf}}<input type="hidden" name="available" value="{{#if courier.available}}0{{else}}1{{/if}}">
+    <button class="availability{{#if courier.available}} is-on{{/if}}">{{#if courier.available}}Disponible{{else}}No disponible{{/if}}<small>Cambiar</small></button>
+  </form>
+</header>
+<main>
+  <h1>Mis repartos</h1>
+  {{#each orders}}
+  <article>
+    <div class="order-head"><h2>Pedido #{{id}}</h2><span class="state{{#if pickedUp}} is-moving{{/if}}">{{#if pickedUp}}En camino{{else}}Por recoger{{/if}}</span></div>
+    <p class="address">{{delivery_address}}{{#if delivery_patio}}<br>Patio: {{delivery_patio}}{{/if}}{{#if delivery_apartment}}<br>Piso o puerta: {{delivery_apartment}}{{/if}}</p>
+    <p>{{customer_name}}{{#if dropoffEta}} · Entrega prevista: {{date dropoffEta}}{{/if}}</p>
+    {{#if delivery_notes}}<p class="notes">{{delivery_notes}}</p>{{/if}}
+    <div class="links"><a href="{{mapUrl}}" target="_blank" rel="noopener noreferrer">Abrir ruta</a><a href="{{phoneHref}}">Llamar</a></div>
+    <details><summary>Ver artículos</summary><ul>{{#each items}}<li>{{quantity}} × {{product_name}}</li>{{/each}}</ul></details>
+    <p class="payment{{#if collect}} is-due{{/if}}">{{#if collect}}Cobrar <strong>{{money total_cents}}</strong> {{#if byCard}}con tarjeta{{else}}en efectivo{{/if}}{{else}}Ya está pagado. No cobres nada.{{/if}}</p>
+    {{#if pickedUp}}
+    <form method="post" action="/repartidor/pedidos/{{id}}/entregado" data-confirm="{{#if collect}}¿Has cobrado {{money total_cents}} y entregado el pedido?{{else}}¿Has entregado el pedido?{{/if}}">{{> csrf}}{{#if collect}}<input type="hidden" name="collected" value="1">{{/if}}<button class="primary">{{#if collect}}Cobrado y entregado{{else}}Entregado{{/if}}</button></form>
+    {{else}}
+    <form method="post" action="/repartidor/pedidos/{{id}}/recogido">{{> csrf}}<button class="primary">He recogido el pedido</button></form>
+    {{/if}}
+  </article>
+  {{else}}
+  <p class="empty">{{#if courier.available}}No tienes pedidos asignados. Esta página se actualiza sola.{{else}}No estás disponible y el restaurante no puede asignarte pedidos.{{/if}}</p>
+  {{/each}}
+  <section class="day"><p>Entregados hoy: <strong>{{day.delivered}}</strong></p><p>Efectivo cobrado hoy: <strong>{{money day.cash}}</strong></p></section>
+</main>
+<footer>
+  {{#if courier.restaurantPhone}}<a href="{{courier.restaurantPhone}}">Llamar al restaurante</a>{{/if}}
+  <form method="post" action="/repartidor/salir">{{> csrf}}<button>Cerrar sesión</button></form>
+</footer>

@@ -382,9 +382,53 @@ La portada publica JSON-LD de tipo Restaurant con datos guardados del comercio, 
 
 Pruebas específicas: `node --test test/seo.test.js`.
 
+## Cobros con tarjeta: Redsys o Cecabank
+
+En **Gestión → Pagos** el administrador guarda los datos de cada pasarela, elige entorno de pruebas o real y decide cuál cobra los pedidos nuevos. Las claves se cifran con `DELIVERY_CREDENTIALS_KEY` y no se vuelven a mostrar. Mientras el restaurante no guarde nada, se usan las variables `REDSYS_MERCHANT_CODE`, `REDSYS_TERMINAL`, `REDSYS_SECRET_KEY` y `REDSYS_ENV`.
+
+Antes de desplegar: copia de seguridad de la base de datos y `npm run migrate` (023 añade las columnas de cobro que falten; 024 crea `payment_gateways` y `payment_attempts` y registra los pagos de Redsys existentes). Se pueden repetir.
+
+Para Cecabank hace falta `PUBLIC_URL` con HTTPS y registrar en su panel la dirección de comunicación on-line `/payment/cecabank/notification` con respuesta obligatoria. La clave de 32 caracteres firma con HMAC; la antigua de 8, con SHA2.
+
+Reglas de cobro:
+
+- Solo la notificación firmada marca un pedido como pagado; la vuelta del navegador nunca lo hace.
+- Un pedido online sin pagar no se puede aceptar. El restaurante puede cambiarlo a **Cobrar en la entrega**.
+- Cada reintento tras un rechazo usa una referencia nueva; todas quedan en `payment_attempts`.
+- Si se cobra un pedido cancelado o ya pagado, Cecabank recibe un rechazo y en Redsys se devuelve automáticamente. Si la devolución no se confirma, el pedido muestra **Devolver ahora**.
+- Las devoluciones usan la pasarela y el entorno con los que se cobró. No borres los datos de la anterior mientras queden pedidos por devolver.
+
+En **Gestión → Zonas de reparto** se definen los códigos postales y el pedido mínimo para los pedidos de clientes. Revísalas antes de desplegar: la instalación inicial incluye una zona de ejemplo de Valencia que ahora sí se aplica.
+
+Pruebas: `node --test test/payment-gateways.test.js` (necesita MariaDB; no llama a los bancos).
+
+## Horarios
+
+En **Gestión → Horarios** se definen hasta dos turnos por día, los días cerrados y una pausa temporal (hora de Europe/Madrid). Mientras no se active un horario se aceptan pedidos a cualquier hora. Con horario, los clientes solo ven las horas de hoy en las que el local está abierto y el servidor rechaza el resto. Los pedidos creados desde el panel no se bloquean.
+
+## Avisos
+
+No usan servicios externos: se calculan a partir de los pedidos guardados en MariaDB y solo llegan con la web o la app abierta. El cliente recibe uno cuando su pedido se acepta, está listo para recoger, sale a reparto o se cancela; `orders.customer_seen_stage` guarda el último que ha visto. El restaurante recibe uno con cada pedido que se cobra en mano y con cada pago online confirmado.
+
+## Tamaños, extras y alérgenos
+
+Se editan en cada artículo. El precio principal corresponde al primer tamaño, así que las versiones anteriores de la app piden ese. En la API, cada línea del pedido admite `size`, `extras` y `without` con los identificadores de `options`; el servidor calcula siempre el precio. La elección queda escrita en el nombre del artículo del pedido. Hasta que se marcan como revisados, los alérgenos aparecen «sin indicar».
+
+## Hora prevista y motivo de rechazo
+
+Al aceptar un pedido se elige en cuántos minutos estará (`eta_minutes`, opcional en la API) y el cliente ve la hora en el seguimiento. Se puede cambiar hasta que sale a reparto. Al rechazarlo se puede indicar un motivo (`reason`), que también ve el cliente.
+
+## Repartidores propios y modo de reparto
+
+En **Gestión → Repartidores** se elige cómo se reparte normalmente (repartidores propios, Uber Direct o decidir en cada pedido). El modo decide qué opción aparece primero en el pedido; la otra queda disponible como alternativa.
+
+Cada repartidor entra en `/repartidor` con un enlace privado que se crea en esa pantalla (requiere `PUBLIC_URL`). La base de datos solo guarda el hash del enlace. Crear otro enlace o dar de baja al repartidor cierra sus sesiones. Desde ahí ve únicamente sus pedidos en curso, abre la ruta, llama al cliente y confirma recogida, cobro y entrega.
+
+Un reparto de Uber se puede cancelar desde el pedido antes de la recogida. Uber puede aplicar cargos. El pedido vuelve a **Listo** para asignarlo de nuevo; las notificaciones posteriores del reparto cancelado se ignoran. Si es Uber quien cancela antes de la recogida, el pedido también vuelve a **Listo** con un aviso. Si el repartidor ya lo tenía, queda cancelado.
+
 ## Google Pay y Apple Pay con Redsys
 
-El checkout ofrece una opción conjunta `Google Pay / Apple Pay` cuando `REDSYS_WALLETS_ENABLED=true`. Antes de habilitarla, solicitar al banco la activación de ambos métodos para el código de comercio y terminal utilizados, incluido el entorno de pruebas si procede. Reiniciar la aplicación tras cambiar la variable. Por defecto está desactivada.
+El checkout ofrece una opción conjunta `Google Pay / Apple Pay` cuando `REDSYS_WALLETS_ENABLED=true` y Redsys es la pasarela en uso. Antes de habilitarla, solicitar al banco la activación de ambos métodos para el código de comercio y terminal utilizados, incluido el entorno de pruebas si procede. Reiniciar la aplicación tras cambiar la variable. Por defecto está desactivada.
 
 El cliente confirma el pedido y accede a la pantalla alojada de Redsys para elegir su wallet y autorizar el pago. Redsys decide qué botones mostrar según la habilitación del terminal y la compatibilidad del dispositivo. No son botones de pago nativos integrados en nuestra página. Se envía `DS_MERCHANT_PAYMETHODS=xpay` dentro de los parámetros firmados; la opción Tarjeta conserva el formulario habitual. Cuando las wallets están habilitadas por el banco, Redsys también puede ofrecerlas en ese formulario habitual.
 

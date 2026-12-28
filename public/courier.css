@@ -1,0 +1,30 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f3f4f6;color:#1f2937;font:17px/1.45 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;background:#fff;border-bottom:1px solid #e5e7eb}
+header strong,header span{display:block}
+header span{color:#6b7280;font-size:14px}
+main{max-width:620px;margin:0 auto;padding:16px}
+h1{margin:4px 0 14px;font-size:24px}
+h2{margin:0;font-size:20px}
+button,.links a,footer a{min-height:48px;border:1px solid #d1d5db;border-radius:12px;padding:10px 16px;background:#fff;color:#1f2937;font:600 16px system-ui,sans-serif;cursor:pointer}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.availability{background:#f3f4f6;line-height:1.15}
+.availability small{display:block;font-weight:400;color:#6b7280}
+.availability.is-on{border-color:#15803d;background:#ecfdf3;color:#166534}
+article,.empty,.day,.access{margin:0 0 16px;padding:16px;border-radius:16px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.order-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.state{padding:4px 10px;border-radius:99px;background:#fef3c7;color:#92400e;font-size:14px;font-weight:600}
+.state.is-moving{background:#dbeafe;color:#1e40af}
+.address{font-size:19px;font-weight:600}
+.notes{padding:10px 12px;border-radius:10px;background:#f9fafb}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.links a,footer a{display:flex;align-items:center;justify-content:center;text-decoration:none}
+summary{padding:12px 0;cursor:pointer}
+.payment{padding:12px;border-radius:10px;background:#ecfdf3;color:#166534}
+.payment.is-due{background:#fef3c7;color:#78350f}
+.payment strong{font-size:21px}
+.primary{width:100%;min-height:56px;border-color:#166534;background:#166534;color:#fff;font-size:18px}
+.day{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 20px}
+.day p{margin:0}
+footer{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;padding:0 16px 32px}
+.access{max-width:460px;margin:15vh auto}

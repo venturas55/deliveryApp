@@ -1,0 +1,8 @@
+{{#if order.askEta}}
+<form class="next-step" method="post" action="/admin/orders/{{order.id}}/status">{{> csrf}}<input type="hidden" name="status" value="accepted">{{#if returnTo}}<input type="hidden" name="return_to" value="{{returnTo}}">{{/if}}
+  <span>{{order.nextLabel}} · {{#if (eq order.delivery_method "pickup")}}listo en{{else}}entrega en{{/if}}</span>
+  <div>{{#each order.etaOptions}}<button name="eta_minutes" value="{{this}}" aria-label="Aceptar pedido: {{this}} minutos">{{this}} min</button>{{/each}}</div>
+</form>
+{{else if order.quickStatus}}
+<form class="next-step" method="post" action="/admin/orders/{{order.id}}/status"{{#if order.quickConfirm}} data-confirm="{{order.quickConfirm}}"{{/if}}>{{> csrf}}<input type="hidden" name="status" value="{{order.quickStatus}}">{{#if returnTo}}<input type="hidden" name="return_to" value="{{returnTo}}">{{/if}}<button>{{order.quickLabel}}</button></form>
+{{/if}}

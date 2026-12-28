@@ -1,10 +1,12 @@
+import { customerNotices, markNoticeSeen } from "../services/customer-notices.js";
+import { changeCart, priceCart } from "../services/product-options.js";
+import { weekHours } from "../services/opening-hours.js";
 import { profileImageUpload, saveProfileImage } from "../services/customer-profile-image.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { signCustomer } from "../auth.js";
 import * as clients from "../controllers/clients.js";
 import * as accounts from "../controllers/accounts.js";
-import * as payments from "../controllers/redsys-payments.js";
 import { httpError } from "../services/http-error.js";
 import { presentOrder } from "../services/order-presenter.js";
 import {
@@ -19,7 +21,9 @@ import {
 } from "../services/web-session.js";
 import { searchAddresses } from "../services/geocoding.js";
 import { getRestaurant } from "../services/restaurants.js";
-import { createRedsysPayment, redsysWalletsEnabled, resolveRedsysCheckoutMethod } from "../services/redsys.js";
+import { redsysWalletsEnabled, resolveRedsysCheckoutMethod } from "../services/redsys.js";
+import { onlinePaymentGateway } from "../services/payment-config.js";
+import { paymentForm } from "../services/customer-order-payment.js";
 import { quotePromotion } from "../controllers/promotions.js";
 import {pageSeo,restaurantSchema,publicOrigin,sitemapXml} from "../services/seo.js";
 const router = Router();
@@ -153,21 +157,11 @@ router.get("/", async (req, res) => {
     if (!groups.has(product.category)) groups.set(product.category, []);
     groups.get(product.category).push(product);
   }
-  const cart = readCart(req).flatMap((item) => {
-    const product = products.find((p) => p.id === item.product_id);
-    return product &&
-      Number.isInteger(item.quantity) &&
-      item.quantity > 0 &&
-      item.quantity <= 50
-      ? [
-          {
-            ...product,
-            quantity: item.quantity,
-            lineTotal: product.price_cents * item.quantity,
-          },
-        ]
-      : [];
-  });
+  const paymentGateway = await onlinePaymentGateway(data.restaurant.id);
+  const stored = readCart(req);
+  const { lines: cart, valid } = priceCart(stored, await clients.productRows(data.restaurant.id));
+  // Products or options that no longer exist leave the cart, instead of blocking the order.
+  if (valid.length < stored.length) writeCart(res, valid, readCartPromo(req));
   const subtotal = cart.reduce((sum, item) => sum + item.lineTotal, 0);
   const delivery =
     cart.length && subtotal < Number(configsData.free_delivery_from_cents)
@@ -248,13 +242,22 @@ router.get("/", async (req, res) => {
       structuredData:restaurantSchema(data.restaurant,products.find(product=>product.image_url)?.image_url)
     }),
     title: "Carta",
-    walletsEnabled: redsysWalletsEnabled(),
+    onlinePayment: !!paymentGateway,
+    walletsEnabled: paymentGateway === "redsys" && redsysWalletsEnabled(),
     timeSlots: data.time_slots,
+    opening: data.opening,
+    canOrder: data.opening.open || data.time_slots.length > 0,
+    weekHours: weekHours(data.restaurant),
     cartActive: true,
     restaurant: data.restaurant,
     restaurantContact,
-    categories: [...groups].map(([name, products]) => ({ name, products })),
+    categories: [...groups].map(([name, products]) => ({
+      name,
+      products: products.map((product) => ({ ...product, inCart: cart.reduce((sum, item) => sum + (item.id === product.id ? item.quantity : 0), 0) })),
+    })),
     cart,
+    cartChanged: valid.length < stored.length,
+    cartCount: cart.reduce((sum, item) => sum + item.quantity, 0),
     subtotal,
     delivery,
     configsData,
@@ -278,35 +281,14 @@ router.get("/product/:id", async (req, res) => {
   });
 });
 
-router.post("/cart", async (req, res) => {
-  const id = Number(req.body.product_id),
-    action = req.body.action;
-  if (!Number.isInteger(id) || !["add", "decrease", "remove"].includes(action))
-    throw httpError(400, "Operación de carrito no válida");
-  const data = await clients.menu({ query: {} });
-  const cart = readCart(req).filter((item) =>
-    data.products.some((p) => Number(p.id) === item.product_id),
-  );
-  const product = data.products.find((p) => Number(p.id) === id);
+router.post("/cart", validateCsrf, async (req, res) => {
+  const id = Number(req.body.product_id);
+  const restaurant = await getRestaurant();
+  const product = (await clients.productRows(restaurant.id)).find((p) => Number(p.id) === id);
   if (!product) throw httpError(404, "Artículo no disponible");
-  let item = cart.find((i) => i.product_id === id);
-  if (action === "add") {
-    if (!item) {
-      if (cart.length >= 40)
-        throw httpError(400, "Máximo 40 artículos distintos por pedido");
-      item = { product_id: id, quantity: 0 };
-      cart.push(item);
-    }
-    if (item.quantity >= 50)
-      throw httpError(400, "Máximo 50 unidades por artículo");
-    item.quantity++;
-  } else if (item) item.quantity = action === "remove" ? 0 : item.quantity - 1;
-  writeCart(
-    res,
-    cart.filter((i) => i.quantity > 0),
-    readCartPromo(req),
-  );
-  res.redirect(303, "/#cartPanel");
+  writeCart(res, changeCart(readCart(req), product, req.body), readCartPromo(req));
+  // From the menu, stay on the product instead of jumping to the cart.
+  res.redirect(303, req.body.from === "menu" ? `/#product-${id}` : "/#cartPanel");
 });
 router.post("/cart/promo", validateCsrf, async (req, res) => {
   const code = String(req.body.promo_code || "")
@@ -318,13 +300,7 @@ router.post("/cart/promo", validateCsrf, async (req, res) => {
   }
   try {
     const data = await clients.menu({ query: {} });
-    const products = new Map(
-      data.products.map((product) => [Number(product.id), product]),
-    );
-    const cart = readCart(req).flatMap((item) => {
-      const product = products.get(Number(item.product_id));
-      return product ? [{ ...product, quantity: Number(item.quantity) }] : [];
-    });
+    const { lines: cart } = priceCart(readCart(req), await clients.productRows(data.restaurant.id));
     await quotePromotion(data.restaurant.id, code, cart);
     writeCart(res, readCart(req), code);
     return res.redirect(303, "/#cartPanel");
@@ -335,7 +311,9 @@ router.post("/cart/promo", validateCsrf, async (req, res) => {
     );
   }
 });
-router.post("/checkout", requireCustomer, async (req, res) => {
+router.post("/checkout", requireCustomer, validateCsrf, async (req, res) => {
+  if (["online", "wallet"].includes(req.body.payment_method) && !publicOrigin())
+    throw httpError(503, "Pago online no disponible: PUBLIC_URL no configurado");
   const checkoutMethod = resolveRedsysCheckoutMethod(req.body.payment_method);
   req.body = {
     ...req.body,
@@ -346,108 +324,14 @@ router.post("/checkout", requireCustomer, async (req, res) => {
   };
   const order = await clients.createOrder(req);
   //console.log("ORDER CHECKOUT:", order);
-  // ─────────────────────────────────────────────
-  // PAGO ONLINE → REDSYS
-  // ─────────────────────────────────────────────
-  if (req.body.payment_method === "online") {
-    const publicUrl = process.env.PUBLIC_URL?.replace(/\/+$/, "");
-
-    if (!publicUrl) {
-      throw new Error("PUBLIC_URL no configurado");
-    }
-
-    /*
-     * Redsys admite hasta 12 caracteres.
-     *
-     * Ejemplo:
-     * pedido DB 22 → 000000000022
-     */
-    const redsysOrder =
-      String(Date.now()).slice(-8) + String(order.id).padStart(4, "0");
-    await payments.setRedsysPaymentPending(order.id, redsysOrder);
-    console.log(
-      "REDSYS:",
-      "pedido DB =",
-      order.id,
-      "pedido Redsys =",
-      redsysOrder,
-      "importe =",
-      order.total_cents,
-    );
-    const payment = createRedsysPayment({
-      wallet: checkoutMethod.wallet,
-      order: redsysOrder,
-      amountCents: order.total_cents,
-      merchantUrl: `${publicUrl}/payment/redsys/notification`,
-      urlOk: `${publicUrl}/payment/redsys/success?order=${order.id}`,
-      urlKo: `${publicUrl}/payment/redsys/error?order=${order.id}`,
-    });
-
-    // El pedido ya está creado.
-    // Ahora sí podemos vaciar el carrito.
-    writeCart(res, []);
-
-    // Página intermedia que hace POST automáticamente a Redsys.
-    return res.type("html").send(`
-      <!doctype html>
-      <html lang="es">
-      <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Conectando con Redsys</title>
-      </head>
-
-      <body>
-
-        <p>Conectando con la pasarela de pago segura...</p>
-
-        <form
-          id="redsysForm"
-          action="${payment.endpoint}"
-          method="POST"
-        >
-
-          <input
-            type="hidden"
-            name="Ds_SignatureVersion"
-            value="${payment.signatureVersion}"
-          >
-
-          <input
-            type="hidden"
-            name="Ds_MerchantParameters"
-            value="${payment.merchantParameters}"
-          >
-
-          <input
-            type="hidden"
-            name="Ds_Signature"
-            value="${payment.signature}"
-          >
-
-          <noscript>
-            <button type="submit">
-              Continuar al pago
-            </button>
-          </noscript>
-
-        </form>
-
-        <script>
-          document.getElementById("redsysForm").submit();
-        </script>
-
-      </body>
-      </html>
-    `);
-  }
-
-  // ─────────────────────────────────────────────
-  // EFECTIVO / TARJETA AL REPARTIDOR
-  // ─────────────────────────────────────────────
-
+  // El pedido ya está creado: a partir de aquí el carrito sobra, y si el pago
+  // falla se reintenta desde el seguimiento del pedido.
   writeCart(res, []);
-
+  if (req.body.payment_method === "online") {
+    req.params.id = order.id;
+    const payment = await clients.startWebOrderPayment(req, { wallet: checkoutMethod.wallet });
+    return res.set("Cache-Control", "no-store").type("html").send(paymentForm(payment, { submit: true }));
+  }
   return res.redirect(303, "/tracking?id=" + order.id);
 });
 router.get(
@@ -483,17 +367,17 @@ router.get("/client/login", (req, res) =>
     passwordReset: req.query.password_reset === "1",
   }),
 );
-router.post("/client/login", loginLimit, async (req, res) => {
+router.post("/client/login", loginLimit, validateCsrf, async (req, res) => {
   const customer = await accounts.loginCustomer({ ...req.body, restaurant_id: (await getRestaurant()).id });
   setSession(res, "customer", signCustomer(customer));
   res.redirect(303, safeNext(req.body.next, "/client/orders"));
 });
-router.post("/client/register", loginLimit, async (req, res) => {
+router.post("/client/register", loginLimit, validateCsrf, async (req, res) => {
   const customer = await accounts.registerCustomer({ ...req.body, restaurant_id: (await getRestaurant()).id });
   setSession(res, "customer", signCustomer(customer));
   res.redirect(303, safeNext(req.body.next, "/client/orders"));
 });
-router.post("/client/logout", (req, res) => {
+router.post("/client/logout", validateCsrf, (req, res) => {
   clearSession(res, "customer");
   writeCart(res, []);
   res.redirect(303, "/");
@@ -527,10 +411,20 @@ router.post("/client/account/photo", requireCustomer, profileImageUpload.single(
     res.redirect(303,"/client/account?saved=1");
   }catch(error){next(error)}
 });
-router.post("/client/account", requireCustomer, async (req, res) => {
+router.post("/client/account", requireCustomer, validateCsrf, async (req, res) => {
   await accounts.updateProfile(req.customer.sub, req.body);
   res.redirect(303, "/client/account?saved=1");
 });
+router.post("/client/orders/:id/payment", requireCustomer, validateCsrf, async (req, res) => {
+  const payment = await clients.startWebOrderPayment(req);
+  res.set("Cache-Control", "no-store").type("html").send(paymentForm(payment, { submit: true }));
+});
+router.get("/client/notices", requireCustomer, async (req, res) =>
+  res.json(await customerNotices(req.customer.sub)),
+);
+router.post("/client/notices/seen", requireCustomer, validateCsrf, async (req, res) =>
+  res.json(await markNoticeSeen(req.customer.sub, req.body.order_id, req.body.stage)),
+);
 router.get("/client/orders", requireCustomer, async (req, res) => {
   const orders = await clients.customerOrders(req);
   res.render("client/orders", {
@@ -547,6 +441,7 @@ router.get(
   async (req, res) => {
     req.params.id = req.query.id;
     const order = presentOrder(await clients.customerOrder(req));
+    order.waitingCourier = order.delivery_method === "delivery" && order.status === "ready";
     res.render("client/tracking", {
       title: "Seguimiento",
       ordersActive: true,

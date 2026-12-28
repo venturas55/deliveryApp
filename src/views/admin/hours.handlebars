@@ -1,0 +1,45 @@
+<section class="providers-page section-page admin-page">
+  <div class="providers-heading admin-page-header">
+    <div>
+      <p class="eyebrow">RESTAURANTE</p>
+      <h1>Horarios</h1>
+      <p class="providers-lede">Los clientes solo pueden pedir para las horas en las que estás abierto. Los pedidos por teléfono no se bloquean.</p>
+    </div>
+    <span class="state-pill{{#if status.open}} is-active{{/if}}"><span aria-hidden="true"></span>{{#if status.open}}Aceptando pedidos{{else}}{{status.message}}{{/if}}</span>
+  </div>
+  {{#if saved}}<p class="notice" role="status">Cambios guardados.</p>{{/if}}
+
+  <section class="provider-panel is-active payment-gateway">
+    <div class="provider-panel-header"><h2>Pausar pedidos</h2></div>
+    <p>{{#if status.paused}}Los clientes no pueden pedir ahora{{#if status.next}}. Se reanudará {{status.next}}{{/if}}.{{else}}Úsalo si la cocina está saturada. Se reanuda solo.{{/if}}</p>
+    <form class="pause-orders" method="post" action="/admin/hours/pause">{{> csrf}}
+      {{#if status.paused}}<button name="time" value="off">Reanudar ahora</button>{{else}}<button name="time" value="30">30 minutos</button><button name="time" value="60">1 hora</button><button name="time" value="today">Resto del día</button>{{/if}}
+    </form>
+  </section>
+
+  <section class="provider-panel is-active payment-gateway">
+    <form class="provider-form" method="post" action="/admin/hours" data-hours>
+      {{> csrf}}
+      <fieldset class="provider-section">
+        <legend>Horario semanal</legend>
+        <label class="toggle-row"><span><strong>Aplicar este horario</strong><small>Si lo desactivas, se aceptan pedidos a cualquier hora.</small></span><input class="toggle-input" name="enabled" value="1" type="checkbox"{{#if enabled}} checked{{/if}}><span class="toggle-track" aria-hidden="true"></span></label>
+        <p class="field-hint">Deja las horas vacías si cierras. Si un turno acaba después de medianoche, escribe la hora tal cual, por ejemplo de 20:00 a 00:30.</p>
+        {{#each week}}
+        <fieldset class="hours-day"><legend>{{name}}</legend>
+          <div><input type="time" name="d{{day}}_from1" value="{{from1}}" aria-label="{{name}}, primer turno, apertura"><span>a</span><input type="time" name="d{{day}}_to1" value="{{to1}}" aria-label="{{name}}, primer turno, cierre"></div>
+          <div><input type="time" name="d{{day}}_from2" value="{{from2}}" aria-label="{{name}}, segundo turno, apertura"><span>a</span><input type="time" name="d{{day}}_to2" value="{{to2}}" aria-label="{{name}}, segundo turno, cierre"></div>
+        </fieldset>
+        {{/each}}
+        <button class="hours-copy" type="button" data-copy-hours hidden>Copiar el lunes a todos los días</button>
+      </fieldset>
+      <div class="provider-actions"><button class="button-primary" type="submit">Guardar horario</button></div>
+    </form>
+  </section>
+
+  <section class="provider-panel is-active payment-gateway">
+    <div class="provider-panel-header"><h2>Festivos y días cerrados</h2></div>
+    {{#each closed}}<form class="closed-day" method="post" action="/admin/hours/closed/remove">{{> csrf}}<input type="hidden" name="day" value="{{value}}"><span>{{label}}</span><button aria-label="Quitar {{label}}">Quitar</button></form>{{else}}<p>No hay días cerrados.</p>{{/each}}
+    <form class="closed-day" method="post" action="/admin/hours/closed">{{> csrf}}<label>Día<input type="date" name="day" min="{{today}}" required></label><button>Añadir</button></form>
+    {{#unless enabled}}<p class="field-hint">Los días cerrados se aplican cuando el horario semanal está activado.</p>{{/unless}}
+  </section>
+</section>

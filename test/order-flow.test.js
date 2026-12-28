@@ -12,6 +12,8 @@ import {signAdmin,hashPassword} from "../src/auth.js";
 test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{timeout:60000},async()=>{
   let restaurantId,otherRestaurantId,adminId,otherAdminId,server;
   const customerIds=[];
+  // Addresses are only accepted when chosen from the suggestions.
+  const suggested=formatted_address=>({formatted_address,street:"Calle",number:"1",city:"Valencia",province:"Valencia",postal_code:"46001",country:"ES",latitude:39.47,longitude:-0.37,place_id:"test-place"});
   try{
     const slug="test-"+randomUUID();
     const restaurant=await query("INSERT INTO restaurants(name,slug) VALUES(?,?)",["Test mock delivery",slug]);
@@ -38,7 +40,7 @@ test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{ti
       assert.equal((html.match(/<main\b/g)||[]).length,1);
       assert.equal((html.match(/<header>/g)||[]).length,1);
       assert.ok(!html.includes("{{"));
-      if(!route.startsWith("/admin"))assert.doesNotMatch(html,/href="\/admin(?:[\/."])/);
+      if(!route.startsWith("/admin"))assert.doesNotMatch(html,/href="\/admin(?!\/login")(?:[\/."])/);
     }
     for(const route of ["/admin/orders","/admin/products","/client/account","/client/orders","/tracking?id=1"]){
       const response=await fetch(`http://127.0.0.1:${port}${route}`,{redirect:"manual"});
@@ -64,7 +66,7 @@ test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{ti
     const registered=await request("/api/customer-auth/register","POST",{name:"Test customer",email,password},201,null);
     customerIds.push(registered.customer.id);
     const clientToken=registered.token;
-    await request("/api/customer-auth/me","PATCH",{phone:"000000000",delivery_address:"Test address",delivery_notes:"Ring bell"},200,clientToken);
+    await request("/api/customer-auth/me","PATCH",{phone:"000000000",delivery_address_data:suggested("Test address"),delivery_notes:"Ring bell"},200,clientToken);
     const profile=await request("/api/customer-auth/me","GET",undefined,200,clientToken);
     assert.equal(profile.phone,"000000000");
     assert.equal(profile.delivery_address,"Test address");
@@ -85,7 +87,8 @@ test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{ti
     const pickupOrder=await request("/api/orders","POST",{restaurant_id:restaurantId,items:[{product_id:Number(product.insertId),quantity:1}],delivery_method:"pickup"},201,clientToken);
     assert.equal(pickupOrder.delivery_method,"pickup");
     assert.equal((await request(`/api/customer/orders/${pickupOrder.id}`,"GET",undefined,200,clientToken)).delivery_method,"pickup");
-    await request("/api/customer-auth/me","PATCH",{delivery_address:"New address"},200,clientToken);
+    await query("DELETE FROM orders WHERE id=?",[pickupOrder.id]); // The lists below follow a single delivery order.
+    await request("/api/customer-auth/me","PATCH",{delivery_address_data:suggested("New address")},200,clientToken);
     assert.equal((await request(`/api/customer/orders/${order.id}`,"GET",undefined,200,clientToken)).delivery_address,"Test address");
     assert.equal((await request("/api/customer-auth/me","GET",undefined,200,second.token)).delivery_address,"");
     assert.deepEqual((await request("/api/admin/orders?filter=pending")).map(o=>Number(o.id)),[order.id]);
@@ -151,7 +154,7 @@ test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{ti
     await request(productsPath,"GET",undefined,401,null);
     await request(productsPath,"POST",{name:"Invalid",price_cents:-1},400);
     await request(productsPath,"POST",{name:" ",price_cents:100},400);
-    const article=await request(productsPath,"POST",{name:"New pizza",description:"Description",category:"Pizzas",price_cents:1250,active:1,sort_order:2},201);
+    const article=await request(productsPath,"POST",{name:"New pizza",image_url:"/img/test.png",description:"Description",category:"Pizzas",price_cents:1250,active:1,sort_order:2},201);
     const articlePath=productsPath+"/"+article.id;
     assert.ok((await request(productsPath)).some(p=>Number(p.id)===article.id));
     assert.equal((await request(productsPath,"GET",undefined,200,otherToken)).length,0);
@@ -177,9 +180,9 @@ test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{ti
     const productsPage=await fetch(`http://127.0.0.1:${port}/admin/products`,{headers:{Cookie:adminCookies}});
     assert.equal(productsPage.status,200);
     const productsHtml=await productsPage.text();assert.match(productsHtml,/id="productForm"/);
-    assert.match(productsHtml,/href="\/admin\/products" aria-current="page"/);
-    const ordersPage=await fetch(`http://127.0.0.1:${port}/admin/orders`,{headers:{Cookie:adminCookies}});
-    const ordersHtml=await ordersPage.text();assert.match(ordersHtml,/href="\/admin\/orders" aria-current="page"/);
+    assert.match(productsHtml,/href="\/admin\/products"\s+aria-current="page"/);
+    const ordersPage=await fetch(`http://127.0.0.1:${port}/admin/orders?filter=all`,{headers:{Cookie:adminCookies}});
+    const ordersHtml=await ordersPage.text();assert.match(ordersHtml,/href="\/admin\/orders"\s+aria-current="page"/);
     assert.ok(ordersHtml.includes("Test customer"));
 
     // Browser flow uses cookies + native forms. No browser JavaScript is executed.
@@ -201,7 +204,7 @@ test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{ti
     assert.equal((await page("/client/login",{_csrf:csrf,email,password})).status,303);
     assert.ok(jar.has("customer_session"));
     assert.equal((await page("/client/account")).status,200);
-    assert.equal((await page("/client/account",{_csrf:csrf,name:"<script>unsafe</script>",phone:"123456789",delivery_address:"Saved address",delivery_notes:"Bell"})).status,303);
+    assert.equal((await page("/client/account",{_csrf:csrf,name:"<script>unsafe</script>",phone:"123456789",delivery_address_data:JSON.stringify(suggested("Saved address")),delivery_notes:"Bell"})).status,303);
     const accountHtml=(await page("/client/account")).html;
     assert.ok(accountHtml.includes("&lt;script&gt;unsafe&lt;/script&gt;"));assert.ok(!accountHtml.includes("<script>unsafe</script>"));
     const historyHtml=(await page("/client/orders?filter=history")).html;
@@ -209,6 +212,7 @@ test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{ti
     assert.equal((await page("/admin/orders")).location,"/admin/login");
     const tracked=await page(`/tracking?id=${order.id}`);assert.equal(tracked.status,200);assert.ok(tracked.html.includes("Test pizza"));
     // Add a real storefront item, keep cart across login, and submit checkout without JS.
+    await query("INSERT INTO products(restaurant_id,name,price_cents) VALUES(?,?,?)",[restaurantId,"Storefront pizza",950]);
     const store=await page("/");
     const productMatch=store.html.match(/name="product_id" value="(\d+)"/);
     assert.ok(productMatch,"Demo restaurant must have an active product for the storefront test");
@@ -223,8 +227,8 @@ test("mock delivery: full lifecycle, isolation, duplicates and cancellation",{ti
     assert.equal((await page("/admin/login",{_csrf:csrf,email:adminEmail,password:"admin-test-password"})).status,303);
     assert.ok(jar.has("admin_session"));
     assert.equal((await page("/client/account")).status,200);
-    assert.equal((await page(`/admin/orders/${deliveryId}`)).status,404);
-    assert.equal((await page("/admin/products",{_csrf:csrf,name:"SSR article",description:"Server rendered",category:"Test",price:"12.50",sort_order:"0",active:"1"})).status,303);
+    assert.equal((await page(`/admin/orders/${deliveryId}`)).status,200);
+    assert.equal((await page("/admin/products",{_csrf:csrf,image_url:"/img/test.png",name:"SSR article",description:"Server rendered",category:"Test",price:"12.50",sort_order:"0",active:"1"})).status,303);
     const created=await query("SELECT id FROM products WHERE restaurant_id=? AND name=?",[restaurantId,"SSR article"]);
     const productId=String(created[0].id);
     assert.ok((await page("/admin/products")).html.includes("SSR article"));

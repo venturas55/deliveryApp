@@ -29,18 +29,18 @@
         <div class="assisted-products-grid">{{#each products}}
           <article class="card assisted-product-card">
             {{#if image_url}}<img class="assisted-product-image" src="{{image_url}}" alt="{{#if image_description}}{{image_description}}{{else}}{{name}}{{/if}}" loading="lazy">{{/if}}
-            <h3>{{name}}</h3><p>{{description}}</p><strong>{{money price_cents}}</strong>
-            <form method="post" action="/admin/pedidotelefonico/carrito/add">{{> csrf}}<input type="hidden" name="phone" value="{{../phone}}"><input type="hidden" name="product_id" value="{{id}}"><button>Añadir al carrito</button></form>
+            <h3>{{name}}</h3><p>{{description}}</p><strong>{{#if fromPriceCents}}Desde {{money fromPriceCents}}{{else}}{{money price_cents}}{{/if}}</strong>
+            <form method="post" action="/admin/pedidotelefonico/carrito/add">{{> csrf}}<input type="hidden" name="phone" value="{{../phone}}"><input type="hidden" name="product_id" value="{{id}}">{{> product-options options=options}}<button>Añadir al carrito</button></form>
           </article>
         {{/each}}</div>
 
         <h2>Carrito</h2>
         {{#if cartItems.length}}
           <ul class="admin-order-cart">{{#each cartItems}}
-            <li><strong>{{name}}</strong> · {{quantity}} × {{money price_cents}} = {{money line_cents}}
-              <form method="post" action="/admin/pedidotelefonico/carrito/add">{{> csrf}}<input type="hidden" name="phone" value="{{../phone}}"><input type="hidden" name="product_id" value="{{id}}"><button aria-label="Añadir una unidad de {{name}}">+</button></form>
-              <form method="post" action="/admin/pedidotelefonico/carrito/decrease">{{> csrf}}<input type="hidden" name="phone" value="{{../phone}}"><input type="hidden" name="product_id" value="{{id}}"><button aria-label="Quitar una unidad de {{name}}">−</button></form>
-              <form method="post" action="/admin/pedidotelefonico/carrito/remove">{{> csrf}}<input type="hidden" name="phone" value="{{../phone}}"><input type="hidden" name="product_id" value="{{id}}"><button>Quitar</button></form>
+            <li><strong>{{name}}</strong> · {{quantity}} × {{money price_cents}} = {{money lineTotal}}
+              <form method="post" action="/admin/pedidotelefonico/carrito/add">{{> csrf}}<input type="hidden" name="phone" value="{{../phone}}"><input type="hidden" name="product_id" value="{{id}}"><input type="hidden" name="line" value="{{line}}"><button aria-label="Añadir una unidad de {{name}}">+</button></form>
+              <form method="post" action="/admin/pedidotelefonico/carrito/decrease">{{> csrf}}<input type="hidden" name="phone" value="{{../phone}}"><input type="hidden" name="product_id" value="{{id}}"><input type="hidden" name="line" value="{{line}}"><button aria-label="Quitar una unidad de {{name}}">−</button></form>
+              <form method="post" action="/admin/pedidotelefonico/carrito/remove">{{> csrf}}<input type="hidden" name="phone" value="{{../phone}}"><input type="hidden" name="product_id" value="{{id}}"><input type="hidden" name="line" value="{{line}}"><button>Quitar</button></form>
             </li>
           {{/each}}</ul>
           <p><strong>Total artículos: {{money cartTotal}}</strong></p>
